@@ -4,9 +4,7 @@ use std::str::CharIndices;
 use crate::error::AlphaContext;
 use crate::error::KindContext;
 use crate::error::Located;
-use crate::lexer::token::{Token, TokenKind};
-
-pub mod token;
+use crate::token::{Token, TokenKind};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -105,11 +103,11 @@ impl<'src> Iterator for Lexer<'src> {
     fn next(&mut self) -> Option<Self::Item> {
         let (idx, ch) = match self.inner.next() {
             Some(next) => next,
-            None if !self.at_eof => {
+            None if self.at_eof => return None,
+            None => {
                 self.at_eof = true;
                 return Some(Ok(Token::new_eof(self.line)));
             }
-            None => return None,
         };
 
         let token = match ch {
