@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::error::AlphaError;
+use crate::error::KindContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Value {
@@ -36,8 +36,8 @@ pub struct Error {
     target_type: &'static str,
 }
 
-impl AlphaError for Error {
-    fn error_type(&self) -> &'static str {
+impl KindContext for Error {
+    fn kind(&self) -> &'static str {
         "ValueConversionError"
     }
 }
@@ -111,7 +111,7 @@ mod tests {
         let value: Value = boolean.into();
         let error = i64::try_from(value).unwrap_err();
 
-        assert_eq!(error.error_type(), "ValueConversionError");
+        assert_eq!(error.kind(), "ValueConversionError");
         assert_eq!(
             error.to_string(),
             format!("unable to convert {boolean} to integer")
@@ -126,7 +126,7 @@ mod tests {
         let value: Value = number.into();
         let error = bool::try_from(value).unwrap_err();
 
-        assert_eq!(error.error_type(), "ValueConversionError");
+        assert_eq!(error.kind(), "ValueConversionError");
         assert_eq!(
             error.to_string(),
             format!("unable to convert {number} to boolean")

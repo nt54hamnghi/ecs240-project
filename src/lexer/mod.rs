@@ -1,8 +1,8 @@
 use std::iter::Peekable;
 use std::str::CharIndices;
-use std::str::Chars;
 
-use crate::error::AlphaError;
+use crate::error::AlphaContext;
+use crate::error::KindContext;
 use crate::error::Located;
 use crate::lexer::token::{Token, TokenKind};
 
@@ -14,8 +14,8 @@ pub enum Error {
     UnexpectedCharacter(char),
 }
 
-impl AlphaError for Error {
-    fn error_type(&self) -> &'static str {
+impl KindContext for Error {
+    fn kind(&self) -> &'static str {
         match self {
             Self::UnexpectedCharacter(_) => "UnexpectedCharacter",
         }
@@ -172,6 +172,7 @@ impl<'src> Iterator for Lexer<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Site;
     use rstest::rstest;
 
     #[rstest]
@@ -398,15 +399,11 @@ mod tests {
     fn yields_error_for_unexpected_character(#[case] source: &str) {
         let mut lexer = Lexer::new(source);
         let error = lexer.next().unwrap().unwrap_err();
-        let Error::UnexpectedCharacter(character) = error.error;
-        assert_eq!(character.to_string(), source);
-        assert_eq!(
-            error.location,
-            crate::error::ErrorLocation::Token {
-                line: 1,
-                lexeme: source.to_owned(),
-            }
-        );
+
+        let Error::UnexpectedCharacter(c) = error.error;
+        assert_eq!(c.to_string(), source);
+        assert_eq!(error.line(), 1);
+        assert_eq!(error.site(), &Site::Lexeme(source.to_owned()));
         assert_eq!(
             lexer.next().map(Result::unwrap),
             Some(Token::new("", TokenKind::Eof, 1))

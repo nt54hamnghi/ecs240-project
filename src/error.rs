@@ -1,60 +1,129 @@
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Display};
 
-pub trait AlphaError: Error {
-    fn error_type(&self) -> &'static str;
+pub trait KindContext {
+    fn kind(&self) -> &'static str;
+}
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Site {
+    Lexeme(String),
+    End,
+    None,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub struct Located<E: Error + KindContext> {
+    #[source]
+    pub error: E,
+    line: usize,
+    site: Site,
+}
+
+impl<E: Error + KindContext> Located<E> {
+    pub fn line(&self) -> usize {
+        self.line
+    }
+
+    pub fn site(&self) -> &Site {
+        &self.site
+    }
+}
+
+impl<E: Error + KindContext> Display for Located<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Located { error, line, site } = self;
+        let kind = error.kind();
+        write!(f, "[line {line}] {kind}: {error}")?;
+        match site {
+            Site::Lexeme(lexeme) => write!(f, " at '{lexeme}'"),
+            Site::End => f.write_str(" at end"),
+            Site::None => Ok(()),
+        }
+    }
+}
+
+pub trait AlphaContext: KindContext {
     fn at(self, line: usize, lexeme: impl Into<String>) -> Located<Self>
     where
-        Self: Sized,
+        Self: Error + Sized,
     {
         Located {
             error: self,
-            location: ErrorLocation::Token {
-                line,
-                lexeme: lexeme.into(),
-            },
+            line,
+            site: Site::Lexeme(lexeme.into()),
         }
     }
 
     fn at_end(self, line: usize) -> Located<Self>
     where
-        Self: Sized,
+        Self: Error + Sized,
     {
         Located {
             error: self,
-            location: ErrorLocation::End { line },
+            line,
+            site: Site::End,
+        }
+    }
+
+    fn at_line(self, line: usize) -> Located<Self>
+    where
+        Self: Error + Sized,
+    {
+        Located {
+            error: self,
+            line,
+            site: Site::None,
         }
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("[line {}] {}: {error} {location}", .location.line(), .error.error_type())]
-pub struct Located<E: AlphaError> {
-    #[source]
-    pub error: E,
-    pub location: ErrorLocation,
-}
+impl<E: KindContext + Error> AlphaContext for E {}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ErrorLocation {
-    Token { line: usize, lexeme: String },
-    End { line: usize },
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl ErrorLocation {
-    pub fn line(&self) -> usize {
-        match self {
-            Self::Token { line, .. } | Self::End { line } => *line,
+    #[derive(Debug, thiserror::Error)]
+    #[error("expected expression")]
+    struct ExpectedExpression;
+
+    impl KindContext for ExpectedExpression {
+        fn kind(&self) -> &'static str {
+            "ExpectedExpression"
         }
     }
-}
 
-impl fmt::Display for ErrorLocation {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Token { lexeme, .. } => write!(f, "at {lexeme:?}"),
-            Self::End { .. } => write!(f, "at end"),
-        }
+    #[test]
+    fn reports_lexeme_site() {
+        let error = ExpectedExpression.at(2, ")");
+
+        assert_eq!(error.site(), &Site::Lexeme(")".to_owned()));
+        assert_eq!(
+            error.to_string(),
+            "[line 2] ExpectedExpression: expected expression at ')'"
+        );
+    }
+
+    #[test]
+    fn reports_end_of_input_site() {
+        let error = ExpectedExpression.at_end(2);
+
+        assert_eq!(error.site(), &Site::End);
+        assert_eq!(
+            error.to_string(),
+            "[line 2] ExpectedExpression: expected expression at end"
+        );
+    }
+
+    #[test]
+    fn reports_line_only_site() {
+        let error = ExpectedExpression.at_line(2);
+
+        assert_eq!(error.site(), &Site::None);
+        assert_eq!(
+            error.to_string(),
+            "[line 2] ExpectedExpression: expected expression"
+        );
     }
 }
