@@ -11,13 +11,22 @@ pub enum Site {
     End,
     None,
 }
-
 #[derive(Debug, thiserror::Error)]
 pub struct Located<E: Error + KindContext> {
     #[source]
     pub error: E,
     line: usize,
     site: Site,
+}
+
+impl<E: Error + KindContext + Clone> Clone for Located<E> {
+    fn clone(&self) -> Self {
+        Self {
+            error: self.error.clone(),
+            line: self.line,
+            site: self.site.clone(),
+        }
+    }
 }
 
 impl<E: Error + KindContext> Located<E> {

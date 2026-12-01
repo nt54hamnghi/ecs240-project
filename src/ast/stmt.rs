@@ -155,14 +155,14 @@ impl From<FunStmt> for Stmt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::expr::{BinaryExpr, IdentExpr, IntExpr, Op};
+    use crate::ast::expr::{BinaryExpr, Expr, Op};
 
     fn ident(name: &str) -> Expr {
-        IdentExpr::new(name.to_string()).into()
+        Expr::Ident(name.to_owned())
     }
 
     fn int(value: i64) -> Expr {
-        IntExpr { value }.into()
+        value.into()
     }
 
     // The `sum` example from the proposal (Section 3.1.2):

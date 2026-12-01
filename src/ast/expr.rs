@@ -23,50 +23,23 @@ pub enum Op {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
-    Integer(IntExpr),
-    Boolean(BoolExpr),
-    Ident(IdentExpr),
+    Integer(i64),
+    Boolean(bool),
+    Ident(String),
     Unary(UnaryExpr),
     Binary(BinaryExpr),
     Call(CallExpr),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IntExpr {
-    pub value: i64,
-}
-
-impl From<IntExpr> for Expr {
-    fn from(expr: IntExpr) -> Self {
-        Self::Integer(expr)
+impl From<i64> for Expr {
+    fn from(value: i64) -> Self {
+        Self::Integer(value)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoolExpr {
-    pub value: bool,
-}
-
-impl From<BoolExpr> for Expr {
-    fn from(expr: BoolExpr) -> Self {
-        Self::Boolean(expr)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentExpr {
-    pub name: String,
-}
-
-impl IdentExpr {
-    pub fn new(name: String) -> Self {
-        Self { name }
-    }
-}
-
-impl From<IdentExpr> for Expr {
-    fn from(expr: IdentExpr) -> Self {
-        Self::Ident(expr)
+impl From<bool> for Expr {
+    fn from(value: bool) -> Self {
+        Self::Boolean(value)
     }
 }
 

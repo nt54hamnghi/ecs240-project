@@ -6,7 +6,7 @@ use crate::error::KindContext;
 use crate::error::Located;
 use crate::token::{Token, TokenKind};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
     #[error("unrecognized input '{0}'")]
     UnexpectedCharacter(char),
@@ -182,7 +182,7 @@ mod tests {
 
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, line))
+            Some(Token::new("", TokenKind::EOF, line))
         );
         assert!(lexer.next().is_none());
         assert!(lexer.next().is_none());
@@ -217,7 +217,7 @@ mod tests {
         );
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -236,7 +236,7 @@ mod tests {
         );
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -275,7 +275,7 @@ mod tests {
         );
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -299,7 +299,7 @@ mod tests {
         );
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -313,7 +313,7 @@ mod tests {
         let mut lexer = Lexer::new(whitespace);
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -331,7 +331,7 @@ mod tests {
             vec![
                 Token::new("+", TokenKind::Plus, 1),
                 Token::new("-", TokenKind::Minus, 1),
-                Token::new("", TokenKind::Eof, 1),
+                Token::new("", TokenKind::EOF, 1),
             ]
         );
     }
@@ -344,7 +344,7 @@ mod tests {
             vec![
                 Token::new("+", TokenKind::Plus, 1),
                 Token::new("-", TokenKind::Minus, 3),
-                Token::new("", TokenKind::Eof, 3),
+                Token::new("", TokenKind::EOF, 3),
             ]
         );
     }
@@ -358,7 +358,7 @@ mod tests {
         );
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -370,7 +370,7 @@ mod tests {
         let mut lexer = Lexer::new(source);
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -385,7 +385,7 @@ mod tests {
             vec![
                 Token::new("+", TokenKind::Plus, 1),
                 Token::new("-", TokenKind::Minus, 2),
-                Token::new("", TokenKind::Eof, 2),
+                Token::new("", TokenKind::EOF, 2),
             ]
         );
     }
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(error.site(), &Site::Lexeme(source.to_owned()));
         assert_eq!(
             lexer.next().map(Result::unwrap),
-            Some(Token::new("", TokenKind::Eof, 1))
+            Some(Token::new("", TokenKind::EOF, 1))
         );
         assert!(lexer.next().is_none());
     }
@@ -431,7 +431,7 @@ mod tests {
                 Token::new("-", TokenKind::Minus, 1),
                 Token::new("5", TokenKind::Integer, 1),
                 Token::new(";", TokenKind::Semicolon, 1),
-                Token::new("", TokenKind::Eof, 2),
+                Token::new("", TokenKind::EOF, 2),
             ]
         );
     }
@@ -458,7 +458,7 @@ mod tests {
                 Token::new("|", TokenKind::Pipe, 2),
                 Token::new("true", TokenKind::True, 2),
                 Token::new(";", TokenKind::Semicolon, 2),
-                Token::new("", TokenKind::Eof, 2),
+                Token::new("", TokenKind::EOF, 2),
             ]
         );
     }
@@ -492,7 +492,7 @@ mod tests {
                 Token::new("2", TokenKind::Integer, 5),
                 Token::new(")", TokenKind::RightParen, 5),
                 Token::new(";", TokenKind::Semicolon, 5),
-                Token::new("", TokenKind::Eof, 5),
+                Token::new("", TokenKind::EOF, 5),
             ]
         );
     }
@@ -528,7 +528,7 @@ mod tests {
                 Token::new(";", TokenKind::Semicolon, 5),
                 Token::new("}", TokenKind::RightBrace, 6),
                 Token::new("}", TokenKind::RightBrace, 7),
-                Token::new("", TokenKind::Eof, 7),
+                Token::new("", TokenKind::EOF, 7),
             ]
         );
     }

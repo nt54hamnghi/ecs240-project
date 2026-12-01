@@ -17,7 +17,7 @@ impl<'src> Token<'src> {
     }
 
     pub const fn new_eof(line: usize) -> Self {
-        Token::new("", TokenKind::Eof, line)
+        Token::new("", TokenKind::EOF, line)
     }
 }
 
@@ -68,5 +68,5 @@ pub enum TokenKind {
     False,
 
     /// End of input.
-    Eof,
+    EOF,
 }
