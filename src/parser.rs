@@ -33,18 +33,20 @@ struct Parser<'src> {
 pub enum Error {
     #[error("unexpected end of input")]
     UnexpectedEOF,
-    #[error("expected {want:?}, found {actual:?}")]
-    UnexpectedToken { want: TokenKind, actual: TokenKind },
-    #[error("{data}")]
-    Custom {
-        kind: &'static str,
-        data: &'static str,
-    },
+    #[error("{message}")]
+    Syntax { message: String },
 }
 
 impl Error {
-    fn custom(kind: &'static str, data: &'static str) -> Error {
-        Error::Custom { kind, data }
+    fn syntax(message: &'static str) -> Self {
+        Error::Syntax {
+            message: message.into(),
+        }
+    }
+
+    fn unexpect_token(want: TokenKind, actual: TokenKind) -> Self {
+        let msg = format!("expected {want:?}, found {actual:?}");
+        Error::Syntax { message: msg }
     }
 }
 
@@ -52,8 +54,7 @@ impl KindContext for Error {
     fn kind(&self) -> &'static str {
         match self {
             Self::UnexpectedEOF => "UnexpectedEOF",
-            Self::UnexpectedToken { .. } => "UnexpectedToken",
-            Self::Custom { kind, .. } => kind,
+            Self::Syntax { .. } => "SyntaxError",
         }
     }
 }
@@ -63,23 +64,6 @@ impl<'src> Parser<'src> {
         Self {
             lexer: Lexer::new(source),
         }
-    }
-
-    /// Returns the next token without advancing the underlying lexer.
-    fn peek(&self) -> Option<Result<Token<'src>, Located<lexer::Error>>> {
-        // This simulates peeking by cloning the lexer and advancing the clone.
-        // This approach preserves direct access to the underlying [`Lexer`],
-        // which would otherwise be inaccessible if ownership were transferred
-        // to a [`Peekable`] wrapper.
-        //
-        // The drawback of this is we lose the benefit of caching and have to
-        // clone the lexer on every peek. However, the [`Lexer`] only holds
-        // lightweight state, so the cost of cloning is acceptable.
-        self.lexer.clone().next()
-    }
-
-    fn line(&self) -> usize {
-        self.lexer.line()
     }
 
     pub fn parse(mut self) -> color_eyre::Result<Vec<Stmt>> {
@@ -152,11 +136,41 @@ impl<'src> Parser<'src> {
 
     // Choose between block-stmt and func-stmt
     fn stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        if self.check_kind(TokenKind::Fun)? {
+            self.fun_stmt()
+        } else if self.check_kind(TokenKind::Let)? {
+            self.let_stmt()
+        } else {
+            let error = match self.lexer.next().transpose()? {
+                None => Error::UnexpectedEOF.into(),
+                Some(t) => Error::syntax("only 'let' or 'fun' are allowed as top-level items")
+                    .at(t.line, t.lexeme)
+                    .into(),
+            };
+            Err(error)
+        }
     }
 
     // Parse a group of statements inside { } (block)
-    pub fn block(&mut self) -> color_eyre::Result<Vec<Stmt>> {
+    pub fn block_stmt(&mut self) -> color_eyre::Result<Vec<Stmt>> {
+        // Consume the left brace
+        self.expect_kind(TokenKind::LeftBrace)?;
+
+        let mut stmts = Vec::new();
+        // Parse all statements until the right brace or EOF
+        while self.check_if(|t| !matches!(t.kind, TokenKind::RightBrace | TokenKind::EOF))? {
+            stmts.push(self.item_stmt()?);
+        }
+
+        // Consume the right brace
+        self.expect_kind(TokenKind::RightBrace)?;
+
+        // Construct and return the block
+        Ok(stmts)
+    }
+
+    // Parse an individual item of statement
+    pub fn item_stmt(&mut self) -> color_eyre::Result<Stmt> {
         todo!()
     }
 
@@ -177,19 +191,14 @@ impl<'src> Parser<'src> {
 
     // Parse If-else statements
     pub fn if_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        let if_token = self.lexer.next().unwrap()?;
-        assert_eq!(if_token.kind, TokenKind::If);
-        let line = if_token.line;
-
+        self.expect_kind(TokenKind::If)?;
         self.expect_kind(TokenKind::LeftParen)?;
         let cond = self.expr()?;
         self.expect_kind(TokenKind::RightParen)?;
-
-        let then_block = Block::new(self.block()?);
-
+        let then_block = self.block_stmt()?;
         let else_block = if self.check_kind(TokenKind::Else)? {
             let _ = self.lexer.next();
-            Some(Block::new(self.block()?))
+            Some(self.block_stmt()?)
         } else {
             None
         };
@@ -288,13 +297,26 @@ impl<'src> Parser<'src> {
 
     fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
         let expr = self.expr_bp(0)?;
-        self.expect_kind(TokenKind::RightParen).map_err(|_| {
-            Error::custom(
-                "MissingClosingParen",
-                "expected ')' to close the parenthesized expression",
-            )
-        })?;
+        self.expect_kind(TokenKind::RightParen)
+            .map_err(|_| Error::syntax("expected ')' to close the parenthesized expression"))?;
         Ok(expr)
+    }
+
+    fn line(&self) -> usize {
+        self.lexer.line()
+    }
+
+    /// Returns the next token without advancing the underlying lexer.
+    fn peek(&self) -> Option<Result<Token<'src>, Located<lexer::Error>>> {
+        // This simulates peeking by cloning the lexer and advancing the clone.
+        // This approach preserves direct access to the underlying [`Lexer`],
+        // which would otherwise be inaccessible if ownership were transferred
+        // to a [`Peekable`] wrapper.
+        //
+        // The drawback of this is we lose the benefit of caching and have to
+        // clone the lexer on every peek. However, the [`Lexer`] only holds
+        // lightweight state, so the cost of cloning is acceptable.
+        self.lexer.clone().next()
     }
 
     /// Checks whether the next token satisfies `pred` without consuming it.
@@ -302,8 +324,8 @@ impl<'src> Parser<'src> {
     /// Returns `false` if the stream is exhausted and propagates lexer errors.
     fn check_if(&mut self, pred: impl FnOnce(&Token<'src>) -> bool) -> color_eyre::Result<bool> {
         match self.peek() {
-            Some(Ok(token)) => Ok(pred(&token)),
-            Some(Err(error)) => Err(Report::from(error.clone())),
+            Some(Ok(t)) => Ok(pred(&t)),
+            Some(Err(e)) => Err(Report::from(e.clone())),
             None => Ok(false),
         }
     }
@@ -343,7 +365,7 @@ impl<'src> Parser<'src> {
 
     /// Requires and consumes the next token of the given kind.
     ///
-    /// Reports [`Error::UnexpectedToken`] at `line` if the next token has a
+    /// Reports [`Error::Syntax`] at `line` if the next token has a
     /// different kind, or [`Error::UnexpectedEOF`] if the stream is exhausted.
     /// Leaves a mismatched token in place and propagates lexer errors.
     fn expect_kind(&mut self, kind: TokenKind) -> color_eyre::Result<()> {
@@ -355,10 +377,7 @@ impl<'src> Parser<'src> {
                     self.lexer.next();
                     return Ok(());
                 }
-                Error::UnexpectedToken {
-                    want: kind,
-                    actual: t.kind,
-                }
+                Error::unexpect_token(kind, t.kind)
             }
         };
         Err(error.at_line(self.line()).into())
@@ -541,7 +560,7 @@ mod tests {
         let error = parser.expr().unwrap_err();
         let error = error.downcast_ref::<Error>().unwrap();
 
-        assert_eq!(error.kind(), "MissingClosingParen");
+        assert_eq!(error.kind(), "SyntaxError");
         assert_eq!(
             error.to_string(),
             "expected ')' to close the parenthesized expression"
@@ -620,7 +639,7 @@ mod tests {
     #[case::kind_match(TokenKind::Let, Ok(()))]
     #[case::kind_diff(
         TokenKind::If,
-        Err("[line 1] UnexpectedToken: expected If, found Let".to_owned()),
+        Err("[line 1] SyntaxError: expected If, found Let".to_owned()),
     )]
     fn expect_kind_requires_the_given_kind(
         #[case] kind: TokenKind,

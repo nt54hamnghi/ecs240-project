@@ -12,6 +12,8 @@ pub enum Stmt {
     Fun(FunStmt),
 }
 
+pub type Block = Vec<Stmt>;
+
 impl Stmt {
     pub fn new_let(names: Vec<String>, init: Option<Expr>) -> Self {
         Self::Let(LetStmt { names, init })
@@ -78,17 +80,6 @@ pub struct ExprStmt {
 impl From<ExprStmt> for Stmt {
     fn from(stmt: ExprStmt) -> Self {
         Self::Expr(stmt)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Block {
-    pub stmts: Vec<Stmt>,
-}
-
-impl Block {
-    pub fn new(stmts: Vec<Stmt>) -> Self {
-        Self { stmts }
     }
 }
 
@@ -170,18 +161,18 @@ mod tests {
     fn builds_sum_example_from_proposal() {
         let if_stmt = Stmt::new_if(
             Expr::new_binary(ident("i"), Op::Ge, ident("n")),
-            Block::new(vec![Stmt::Break]),
-            Some(Block::new(vec![Stmt::new_assign(
+            vec![Stmt::Break],
+            Some(vec![Stmt::new_assign(
                 "i".to_string(),
                 Expr::new_binary(ident("i"), Op::Add, int(1)),
-            )])),
+            )]),
         );
 
-        let body = Block::new(vec![
+        let body = vec![
             Stmt::new_let(vec!["i".to_string()], Some(int(0))),
-            Stmt::new_loop(Block::new(vec![if_stmt])),
+            Stmt::new_loop(vec![if_stmt]),
             Stmt::new_return(Some(ident("i"))),
-        ]);
+        ];
 
         let sum = Stmt::new_fun("sum".to_string(), vec!["n".to_string()], body);
 
@@ -190,9 +181,9 @@ mod tests {
         };
         assert_eq!(fun.name, "sum");
         assert_eq!(fun.params, vec!["n".to_string()]);
-        assert_eq!(fun.body.stmts.len(), 3);
-        assert!(matches!(fun.body.stmts[1], Stmt::Loop(_)));
-        assert_eq!(fun.body.stmts[2], Stmt::new_return(Some(ident("i"))));
+        assert_eq!(fun.body.len(), 3);
+        assert!(matches!(fun.body[1], Stmt::Loop(_)));
+        assert_eq!(fun.body[2], Stmt::new_return(Some(ident("i"))));
     }
 
     #[test]
