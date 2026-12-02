@@ -31,6 +31,27 @@ pub enum Expr {
     Call(CallExpr),
 }
 
+impl Expr {
+    pub fn new_unary(op: Op, operand: Expr) -> Self {
+        Self::Unary(UnaryExpr {
+            op,
+            operand: Box::new(operand),
+        })
+    }
+
+    pub fn new_binary(left: Expr, op: Op, right: Expr) -> Self {
+        Self::Binary(BinaryExpr {
+            left: Box::new(left),
+            op,
+            right: Box::new(right),
+        })
+    }
+
+    pub fn new_call(callee: String, args: Vec<Expr>) -> Self {
+        Self::Call(CallExpr { callee, args })
+    }
+}
+
 impl From<i64> for Expr {
     fn from(value: i64) -> Self {
         Self::Integer(value)
@@ -49,15 +70,6 @@ pub struct UnaryExpr {
     pub operand: Box<Expr>,
 }
 
-impl UnaryExpr {
-    pub fn new(op: Op, operand: Expr) -> Self {
-        Self {
-            op,
-            operand: Box::new(operand),
-        }
-    }
-}
-
 impl From<UnaryExpr> for Expr {
     fn from(expr: UnaryExpr) -> Self {
         Self::Unary(expr)
@@ -71,16 +83,6 @@ pub struct BinaryExpr {
     pub right: Box<Expr>,
 }
 
-impl BinaryExpr {
-    pub fn new(left: Expr, op: Op, right: Expr) -> Self {
-        Self {
-            left: Box::new(left),
-            op,
-            right: Box::new(right),
-        }
-    }
-}
-
 impl From<BinaryExpr> for Expr {
     fn from(expr: BinaryExpr) -> Self {
         Self::Binary(expr)
@@ -91,12 +93,6 @@ impl From<BinaryExpr> for Expr {
 pub struct CallExpr {
     pub callee: String,
     pub args: Vec<Expr>,
-}
-
-impl CallExpr {
-    pub fn new(callee: String, args: Vec<Expr>) -> Self {
-        Self { callee, args }
-    }
 }
 
 impl From<CallExpr> for Expr {

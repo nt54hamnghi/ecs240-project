@@ -12,16 +12,44 @@ pub enum Stmt {
     Fun(FunStmt),
 }
 
+impl Stmt {
+    pub fn new_let(names: Vec<String>, init: Option<Expr>) -> Self {
+        Self::Let(LetStmt { names, init })
+    }
+
+    pub fn new_assign(name: String, value: Expr) -> Self {
+        Self::Assign(AssignStmt { name, value })
+    }
+
+    pub fn new_if(cond: Expr, then_block: Block, else_block: Option<Block>) -> Self {
+        Self::If(IfStmt {
+            cond,
+            then_block,
+            else_block,
+        })
+    }
+
+    pub fn new_loop(body: Block) -> Self {
+        Self::Loop(LoopStmt { body })
+    }
+
+    pub fn new_return(value: Option<Expr>) -> Self {
+        Self::Return(ReturnStmt { value })
+    }
+
+    pub fn new_expr(expr: Expr) -> Self {
+        Self::Expr(ExprStmt { expr })
+    }
+
+    pub fn new_fun(name: String, params: Vec<String>, body: Block) -> Self {
+        Self::Fun(FunStmt { name, params, body })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LetStmt {
     pub names: Vec<String>,
     pub init: Option<Expr>,
-}
-
-impl LetStmt {
-    pub fn new(names: Vec<String>, init: Option<Expr>) -> Self {
-        Self { names, init }
-    }
 }
 
 impl From<LetStmt> for Stmt {
@@ -36,12 +64,6 @@ pub struct AssignStmt {
     pub value: Expr,
 }
 
-impl AssignStmt {
-    pub fn new(name: String, value: Expr) -> Self {
-        Self { name, value }
-    }
-}
-
 impl From<AssignStmt> for Stmt {
     fn from(stmt: AssignStmt) -> Self {
         Self::Assign(stmt)
@@ -51,12 +73,6 @@ impl From<AssignStmt> for Stmt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExprStmt {
     pub expr: Expr,
-}
-
-impl ExprStmt {
-    pub fn new(expr: Expr) -> Self {
-        Self { expr }
-    }
 }
 
 impl From<ExprStmt> for Stmt {
@@ -83,16 +99,6 @@ pub struct IfStmt {
     pub else_block: Option<Block>,
 }
 
-impl IfStmt {
-    pub fn new(cond: Expr, then_block: Block, else_block: Option<Block>) -> Self {
-        Self {
-            cond,
-            then_block,
-            else_block,
-        }
-    }
-}
-
 impl From<IfStmt> for Stmt {
     fn from(stmt: IfStmt) -> Self {
         Self::If(stmt)
@@ -104,12 +110,6 @@ pub struct LoopStmt {
     pub body: Block,
 }
 
-impl LoopStmt {
-    pub fn new(body: Block) -> Self {
-        Self { body }
-    }
-}
-
 impl From<LoopStmt> for Stmt {
     fn from(stmt: LoopStmt) -> Self {
         Self::Loop(stmt)
@@ -119,12 +119,6 @@ impl From<LoopStmt> for Stmt {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReturnStmt {
     pub value: Option<Expr>,
-}
-
-impl ReturnStmt {
-    pub fn new(value: Option<Expr>) -> Self {
-        Self { value }
-    }
 }
 
 impl From<ReturnStmt> for Stmt {
@@ -140,12 +134,6 @@ pub struct FunStmt {
     pub body: Block,
 }
 
-impl FunStmt {
-    pub fn new(name: String, params: Vec<String>, body: Block) -> Self {
-        Self { name, params, body }
-    }
-}
-
 impl From<FunStmt> for Stmt {
     fn from(stmt: FunStmt) -> Self {
         Self::Fun(stmt)
@@ -155,7 +143,7 @@ impl From<FunStmt> for Stmt {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::expr::{BinaryExpr, Expr, Op};
+    use crate::ast::expr::{Expr, Op};
 
     fn ident(name: &str) -> Expr {
         Expr::Ident(name.to_owned())
@@ -180,25 +168,22 @@ mod tests {
     // }
     #[test]
     fn builds_sum_example_from_proposal() {
-        let if_stmt = IfStmt::new(
-            BinaryExpr::new(ident("i"), Op::Ge, ident("n")).into(),
+        let if_stmt = Stmt::new_if(
+            Expr::new_binary(ident("i"), Op::Ge, ident("n")),
             Block::new(vec![Stmt::Break]),
-            Some(Block::new(vec![
-                AssignStmt::new(
-                    "i".to_string(),
-                    BinaryExpr::new(ident("i"), Op::Add, int(1)).into(),
-                )
-                .into(),
-            ])),
+            Some(Block::new(vec![Stmt::new_assign(
+                "i".to_string(),
+                Expr::new_binary(ident("i"), Op::Add, int(1)),
+            )])),
         );
 
         let body = Block::new(vec![
-            LetStmt::new(vec!["i".to_string()], Some(int(0))).into(),
-            LoopStmt::new(Block::new(vec![if_stmt.into()])).into(),
-            ReturnStmt::new(Some(ident("i"))).into(),
+            Stmt::new_let(vec!["i".to_string()], Some(int(0))),
+            Stmt::new_loop(Block::new(vec![if_stmt])),
+            Stmt::new_return(Some(ident("i"))),
         ]);
 
-        let sum: Stmt = FunStmt::new("sum".to_string(), vec!["n".to_string()], body).into();
+        let sum = Stmt::new_fun("sum".to_string(), vec!["n".to_string()], body);
 
         let Stmt::Fun(fun) = sum else {
             panic!("expected a function statement");
@@ -207,17 +192,22 @@ mod tests {
         assert_eq!(fun.params, vec!["n".to_string()]);
         assert_eq!(fun.body.stmts.len(), 3);
         assert!(matches!(fun.body.stmts[1], Stmt::Loop(_)));
-        assert_eq!(fun.body.stmts[2], ReturnStmt::new(Some(ident("i"))).into());
+        assert_eq!(fun.body.stmts[2], Stmt::new_return(Some(ident("i"))));
     }
 
     #[test]
     fn let_without_initializer_and_return_without_value() {
         // let a, b;
-        let decl = LetStmt::new(vec!["a".to_string(), "b".to_string()], None);
+        let Stmt::Let(decl) = Stmt::new_let(vec!["a".to_string(), "b".to_string()], None) else {
+            panic!("expected a let statement");
+        };
         assert_eq!(decl.names.len(), 2);
         assert_eq!(decl.init, None);
 
         // return;
-        assert_eq!(ReturnStmt::new(None).value, None);
+        assert!(matches!(
+            Stmt::new_return(None),
+            Stmt::Return(ReturnStmt { value: None })
+        ));
     }
 }

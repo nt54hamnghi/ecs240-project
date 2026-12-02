@@ -1,6 +1,6 @@
 use std::iter::Peekable;
 
-use crate::ast::expr::{self, Expr};
+use crate::ast::expr::{self, Expr, Op};
 use crate::ast::stmt::Stmt;
 use crate::error::{AlphaContext, KindContext};
 use crate::lexer::Lexer;
@@ -74,15 +74,34 @@ impl<'src> Parser<'src> {
         // Reaching `None` here indicates a bug in the parser, which should stop at EOF.
         let token = self.lexer.next().unwrap()?;
 
-        let lhs = match token.kind {
+        let mut lhs = match token.kind {
             TokenKind::EOF => todo!(),
             TokenKind::Integer => self.integer(token),
             TokenKind::True | TokenKind::False => self.boolean(token),
             TokenKind::Ident => self.ident(token),
             TokenKind::LeftParen => self.group(token)?,
             TokenKind::Minus => todo!(),
+            TokenKind::Bang => todo!(),
             _ => unreachable!("invalid expression token '{}'", token.lexeme),
         };
+
+        loop {
+            if self.at_end()? {
+                break;
+            }
+            // `unwrap` is OK here because the lexer has not been exhausted.
+            let token = self.lexer.peek().unwrap().as_ref().unwrap();
+            let Some(Rule { op, lbp, rbp }) = token.infix_rule() else {
+                break;
+            };
+            if lbp.unwrap() < min_bp {
+                break;
+            }
+            // consume the op token
+            let _ = self.lexer.next();
+            let rhs = self.expr_bp(rbp.unwrap())?;
+            lhs = Expr::new_binary(lhs, op, rhs);
+        }
 
         Ok(lhs)
     }
@@ -134,13 +153,51 @@ impl<'src> Parser<'src> {
     }
 
     fn at_end(&mut self) -> color_eyre::Result<bool> {
-        let Some(token) = self.lexer.peek() else {
+        let Some(token) = self.lexer.peek().cloned() else {
             return Ok(true);
         };
-        match token.as_ref() {
-            Ok(t) => Ok(t.kind == TokenKind::EOF),
-            Err(e) => Err(e.clone().into()),
-        }
+
+        let res = token.map(|t| t.kind == TokenKind::EOF)?;
+        Ok(res)
+    }
+}
+
+#[derive(Debug)]
+struct Rule {
+    op: Op,
+    lbp: Option<usize>,
+    rbp: Option<usize>,
+}
+
+impl Token<'_> {
+    fn infix_rule(&self) -> Option<Rule> {
+        let (op, lbp, rbp) = match self.kind {
+            // Logical OR
+            TokenKind::Pipe => (Op::Or, 1, 2),
+            // Logical AND
+            TokenKind::Ampersand => (Op::And, 3, 4),
+            // Equality
+            TokenKind::EqualEqual => (Op::Eq, 5, 6),
+            TokenKind::BangEqual => (Op::Ne, 5, 6),
+            // Comparisons
+            TokenKind::Greater => (Op::Gt, 7, 8),
+            TokenKind::GreaterEqual => (Op::Ge, 7, 8),
+            TokenKind::Less => (Op::Lt, 7, 8),
+            TokenKind::LessEqual => (Op::Le, 7, 8),
+            // Addition and subtraction
+            TokenKind::Plus => (Op::Add, 9, 10),
+            TokenKind::Minus => (Op::Sub, 9, 10),
+            // Multiplication and division
+            TokenKind::Star => (Op::Mul, 11, 12),
+            TokenKind::Slash => (Op::Div, 11, 12),
+            _ => return None,
+        };
+
+        Some(Rule {
+            op,
+            lbp: Some(lbp),
+            rbp: Some(rbp),
+        })
     }
 }
 
@@ -161,6 +218,76 @@ mod tests {
     #[case::grouped_ident("(item)", Expr::Ident("item".to_owned()))]
     fn parses_primary_expression(#[case] source: &str, #[case] expected: Expr) {
         let mut parser = Parser::new(source);
+
+        assert_eq!(parser.expr().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::add("a + b", Op::Add)]
+    #[case::subtract("a - b", Op::Sub)]
+    #[case::multiply("a * b", Op::Mul)]
+    #[case::divide("a / b", Op::Div)]
+    #[case::equal("a == b", Op::Eq)]
+    #[case::not_equal("a != b", Op::Ne)]
+    #[case::greater("a > b", Op::Gt)]
+    #[case::greater_equal("a >= b", Op::Ge)]
+    #[case::less("a < b", Op::Lt)]
+    #[case::less_equal("a <= b", Op::Le)]
+    #[case::and("a & b", Op::And)]
+    #[case::or("a | b", Op::Or)]
+    fn parses_binary_expression(#[case] source: &str, #[case] op: Op) {
+        let mut parser = Parser::new(source);
+        let expected =
+            Expr::new_binary(Expr::Ident("a".to_owned()), op, Expr::Ident("b".to_owned()));
+
+        assert_eq!(parser.expr().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::add("a + b + c", Op::Add)]
+    #[case::subtract("a - b - c", Op::Sub)]
+    #[case::multiply("a * b * c", Op::Mul)]
+    #[case::divide("a / b / c", Op::Div)]
+    #[case::equal("a == b == c", Op::Eq)]
+    #[case::not_equal("a != b != c", Op::Ne)]
+    #[case::greater("a > b > c", Op::Gt)]
+    #[case::greater_equal("a >= b >= c", Op::Ge)]
+    #[case::less("a < b < c", Op::Lt)]
+    #[case::less_equal("a <= b <= c", Op::Le)]
+    #[case::and("a & b & c", Op::And)]
+    #[case::or("a | b | c", Op::Or)]
+    fn parses_binary_operators_as_left_associative(#[case] source: &str, #[case] op: Op) {
+        let mut parser = Parser::new(source);
+        let expected = Expr::new_binary(
+            Expr::new_binary(Expr::Ident("a".to_owned()), op, Expr::Ident("b".to_owned())),
+            op,
+            Expr::Ident("c".to_owned()),
+        );
+
+        assert_eq!(parser.expr().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::and_over_or("a | b & c", Op::Or, Op::And)]
+    #[case::equality_over_and("a & b == c", Op::And, Op::Eq)]
+    #[case::comparison_over_equality("a == b < c", Op::Eq, Op::Lt)]
+    #[case::addition_over_comparison("a < b + c", Op::Lt, Op::Add)]
+    #[case::multiplication_over_addition("a + b * c", Op::Add, Op::Mul)]
+    fn parses_binary_operator_precedence(
+        #[case] source: &str,
+        #[case] outer_op: Op,
+        #[case] inner_op: Op,
+    ) {
+        let mut parser = Parser::new(source);
+        let expected = Expr::new_binary(
+            Expr::Ident("a".to_owned()),
+            outer_op,
+            Expr::new_binary(
+                Expr::Ident("b".to_owned()),
+                inner_op,
+                Expr::Ident("c".to_owned()),
+            ),
+        );
 
         assert_eq!(parser.expr().unwrap(), expected);
     }
