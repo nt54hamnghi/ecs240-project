@@ -1,7 +1,7 @@
 use std::iter::Peekable;
 
 use crate::ast::expr::{self, Expr, Op};
-use crate::ast::stmt::Stmt;
+use crate::ast::stmt::{Block, Stmt};
 use crate::error::{AlphaContext, KindContext};
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
@@ -88,7 +88,24 @@ impl<'src> Parser<'src> {
 
     // Parse If-else statements
     pub fn if_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        let if_token = self.lexer.next().unwrap()?;
+        assert_eq!(if_token.kind, TokenKind::If);
+        let line = if_token.line;
+
+        self.consume(TokenKind::LeftParen, line)?;
+        let cond = self.expr()?;
+        self.consume(TokenKind::RightParen, line)?;
+
+        let then_block = Block::new(self.block()?);
+
+        let else_block = if self.check(TokenKind::Else)? {
+            let _ = self.lexer.next();
+            Some(Block::new(self.block()?))
+        } else {
+            None
+        };
+
+        Ok(Stmt::new_if(cond, then_block, else_block))
     }
 
     // Parse loop statement
