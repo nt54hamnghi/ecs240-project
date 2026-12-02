@@ -101,7 +101,15 @@ impl<'src> Parser<'src> {
 
     // Parse variable assignments
     pub fn assign_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        let name_token = self.lexer.next().unwrap()?;
+        assert_eq!(name_token.kind, TokenKind::Ident);
+        let line = name_token.line;
+
+        self.consume(TokenKind::Equal, line)?;
+        let value = self.expr()?;
+        self.consume(TokenKind::Semicolon, line)?;
+
+        Ok(Stmt::new_assign(name_token.lexeme.to_owned(), value))
     }
 
     // Parse If-else statements
@@ -509,5 +517,23 @@ mod tests {
     fn reports_invalid_let(#[case] source: &str) {
         let mut parser = Parser::new(source);
         assert!(parser.let_stmt().is_err());
+    }
+
+        #[test]
+    fn parses_assignment() {
+        let mut parser = Parser::new("x = x * 2;");
+        let expected = Stmt::new_assign(
+            "x".to_owned(),
+            Expr::new_binary(Expr::Ident("x".to_owned()), Op::Mul, Expr::Integer(2)),
+        );
+        assert_eq!(parser.assign_stmt().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::missing_equal("x 1;")]
+    #[case::missing_semicolon("x = 1")]
+    fn reports_invalid_assignment(#[case] source: &str) {
+        let mut parser = Parser::new(source);
+        assert!(parser.assign_stmt().is_err());
     }
 }
