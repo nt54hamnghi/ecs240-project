@@ -22,7 +22,13 @@ impl Parser {
 
     // Parse loop statement
     pub fn parse_loop_stmt(&mut self) -> Result<Stmt, ParseError> {
-        todo!()
+        // Consume the loop keyword
+        self.expect(TokenKind::Loop)?;
+
+        // Consume the block inside, including braces
+        let body = self.parse_block()?;
+
+        Ok(LoopStmt::new(body).into())
     }
 
     // Parse break statement
@@ -36,8 +42,25 @@ impl Parser {
     }
 
     // Parse a group of statements inside { } (block)
-    pub fn parse_block(&mut self) -> Result<Vec<Stmt>, ParseError> {
-        todo!()
+    pub fn parse_block(&mut self) -> Result<Block, ParseError> {
+        // Consume the Left brace
+        self.expect(TokenKind::LeftBrace)?;
+
+        // Store all statements
+        let mut stmts = Vec::new();
+
+        // Parse all statements until the right brace or EOF
+        // Need to implement check() for checking next token and is_at_end() to check EOF 
+
+        while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
+            stmts.push(self.parse_block_stmt()?);
+        }
+
+        // Consume the Right brace
+        self.expect(TokenKind::RightBrace)?;
+
+        // Construct and return the block
+        Ok(Block::new(stmts))
     }
 
     // Parse expression statements (those followed by ;)
