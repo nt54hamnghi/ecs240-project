@@ -23,50 +23,44 @@ pub enum Op {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
-    Integer(IntExpr),
-    Boolean(BoolExpr),
-    Ident(IdentExpr),
+    Integer(i64),
+    Boolean(bool),
+    Ident(String),
     Unary(UnaryExpr),
     Binary(BinaryExpr),
     Call(CallExpr),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IntExpr {
-    pub value: i64,
-}
+impl Expr {
+    pub fn new_unary(op: Op, operand: Expr) -> Self {
+        Self::Unary(UnaryExpr {
+            op,
+            operand: Box::new(operand),
+        })
+    }
 
-impl From<IntExpr> for Expr {
-    fn from(expr: IntExpr) -> Self {
-        Self::Integer(expr)
+    pub fn new_binary(left: Expr, op: Op, right: Expr) -> Self {
+        Self::Binary(BinaryExpr {
+            left: Box::new(left),
+            op,
+            right: Box::new(right),
+        })
+    }
+
+    pub fn new_call(callee: String, args: Vec<Expr>) -> Self {
+        Self::Call(CallExpr { callee, args })
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoolExpr {
-    pub value: bool,
-}
-
-impl From<BoolExpr> for Expr {
-    fn from(expr: BoolExpr) -> Self {
-        Self::Boolean(expr)
+impl From<i64> for Expr {
+    fn from(value: i64) -> Self {
+        Self::Integer(value)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IdentExpr {
-    pub name: String,
-}
-
-impl IdentExpr {
-    pub fn new(name: String) -> Self {
-        Self { name }
-    }
-}
-
-impl From<IdentExpr> for Expr {
-    fn from(expr: IdentExpr) -> Self {
-        Self::Ident(expr)
+impl From<bool> for Expr {
+    fn from(value: bool) -> Self {
+        Self::Boolean(value)
     }
 }
 
@@ -74,15 +68,6 @@ impl From<IdentExpr> for Expr {
 pub struct UnaryExpr {
     pub op: Op,
     pub operand: Box<Expr>,
-}
-
-impl UnaryExpr {
-    pub fn new(op: Op, operand: Expr) -> Self {
-        Self {
-            op,
-            operand: Box::new(operand),
-        }
-    }
 }
 
 impl From<UnaryExpr> for Expr {
@@ -98,16 +83,6 @@ pub struct BinaryExpr {
     pub right: Box<Expr>,
 }
 
-impl BinaryExpr {
-    pub fn new(left: Expr, op: Op, right: Expr) -> Self {
-        Self {
-            left: Box::new(left),
-            op,
-            right: Box::new(right),
-        }
-    }
-}
-
 impl From<BinaryExpr> for Expr {
     fn from(expr: BinaryExpr) -> Self {
         Self::Binary(expr)
@@ -118,12 +93,6 @@ impl From<BinaryExpr> for Expr {
 pub struct CallExpr {
     pub callee: String,
     pub args: Vec<Expr>,
-}
-
-impl CallExpr {
-    pub fn new(callee: String, args: Vec<Expr>) -> Self {
-        Self { callee, args }
-    }
 }
 
 impl From<CallExpr> for Expr {
