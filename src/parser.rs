@@ -230,6 +230,27 @@ impl<'src> Parser<'src> {
         Ok(())
     }
 
+        fn identifier(&mut self, line: usize) -> color_eyre::Result<String> {
+        let token = self
+            .lexer
+            .next()
+            .ok_or_else(|| Error::UnexpectedEOF.at_line(line))??;
+
+        if token.kind == TokenKind::EOF {
+            return Err(Error::UnexpectedEOF.at_line(line).into());
+        }
+
+        if token.kind != TokenKind::Ident {
+            let err = Error::UnexpectedToken {
+                want: TokenKind::Ident,
+                actual: token.kind,
+            }
+            .at_line(line);
+            return Err(err.into());
+        }
+        Ok(token.lexeme.to_owned())
+    }
+
     fn check(&mut self, kind: TokenKind) -> color_eyre::Result<bool> {
         let Some(token) = self.lexer.peek().cloned() else {
             return Ok(false);
