@@ -479,7 +479,7 @@ mod tests {
         );
     }
 
-        #[test]
+    #[test]
     fn parses_let_with_one_name_and_no_value() {
         let mut parser = Parser::new("let x;");
         let expected = Stmt::new_let(vec!["x".to_owned()], None);
@@ -519,7 +519,7 @@ mod tests {
         assert!(parser.let_stmt().is_err());
     }
 
-        #[test]
+    #[test]
     fn parses_assignment() {
         let mut parser = Parser::new("x = x * 2;");
         let expected = Stmt::new_assign(
