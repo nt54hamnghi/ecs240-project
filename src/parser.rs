@@ -78,7 +78,25 @@ impl<'src> Parser<'src> {
 
     // Parse variable declarations
     pub fn let_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        let let_token = self.lexer.next().unwrap()?;
+        assert_eq!(let_token.kind, TokenKind::Let);
+        let line = let_token.line;
+
+        let mut names = vec![self.identifier(line)?];
+        while self.check(TokenKind::Comma)? {
+            let _ = self.lexer.next();
+            names.push(self.identifier(line)?);
+        }
+
+        let init = if self.check(TokenKind::Equal)? {
+            let _ = self.lexer.next();
+            Some(self.expr()?)
+        } else {
+            None
+        };
+
+        self.consume(TokenKind::Semicolon, line)?;
+        Ok(Stmt::new_let(names, init))
     }
 
     // Parse variable assignments
@@ -230,7 +248,7 @@ impl<'src> Parser<'src> {
         Ok(())
     }
 
-        fn identifier(&mut self, line: usize) -> color_eyre::Result<String> {
+    fn identifier(&mut self, line: usize) -> color_eyre::Result<String> {
         let token = self
             .lexer
             .next()
@@ -451,5 +469,45 @@ mod tests {
             error.to_string(),
             "expected ')' to close the parenthesized expression"
         );
+    }
+
+        #[test]
+    fn parses_let_with_one_name_and_no_value() {
+        let mut parser = Parser::new("let x;");
+        let expected = Stmt::new_let(vec!["x".to_owned()], None);
+        assert_eq!(parser.let_stmt().unwrap(), expected);
+    }
+
+    #[test]
+    fn parses_let_with_value() {
+        let mut parser = Parser::new("let x = 1 + 2;");
+        let expected = Stmt::new_let(
+            vec!["x".to_owned()],
+            Some(Expr::new_binary(
+                Expr::Integer(1),
+                Op::Add,
+                Expr::Integer(2),
+            )),
+        );
+        assert_eq!(parser.let_stmt().unwrap(), expected);
+    }
+
+    #[test]
+    fn parses_let_with_multiple_names() {
+        let mut parser = Parser::new("let a, b, c = true;");
+        let expected = Stmt::new_let(
+            vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+            Some(Expr::Boolean(true)),
+        );
+        assert_eq!(parser.let_stmt().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::missing_name("let = 1;")]
+    #[case::missing_name_after_comma("let a, = 1;")]
+    #[case::missing_semicolon("let a = 1")]
+    fn reports_invalid_let(#[case] source: &str) {
+        let mut parser = Parser::new(source);
+        assert!(parser.let_stmt().is_err());
     }
 }
