@@ -20,7 +20,7 @@ impl KindContext for Error {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Lexer<'src> {
     // Stores a reference to the original source code
     source: &'src str,
@@ -43,6 +43,10 @@ impl<'src> Lexer<'src> {
             line: 1,
             is_at_eof: false,
         }
+    }
+
+    pub fn line(&self) -> usize {
+        self.line
     }
 
     fn make_token_range(&self, kind: TokenKind, start: usize, end: usize) -> Token<'src> {

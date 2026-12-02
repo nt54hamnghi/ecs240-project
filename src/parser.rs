@@ -5,8 +5,8 @@ use color_eyre::eyre::{Report, eyre};
 
 use crate::ast::expr::{self, Expr, Op};
 use crate::ast::stmt::{Block, Stmt};
-use crate::error::{AlphaContext, KindContext};
-use crate::lexer::Lexer;
+use crate::error::{AlphaContext, KindContext, Located};
+use crate::lexer::{self, Lexer};
 use crate::token::{Token, TokenKind};
 
 pub fn parse(source: &str) -> color_eyre::Result<Vec<Stmt>> {
@@ -26,7 +26,7 @@ fn collect_errors(errors: Vec<Report>) -> Report {
 // https://matklad.github.io/2020/04/13/simple-but-powerful-pratt-parsing.html
 #[derive(Debug)]
 struct Parser<'src> {
-    lexer: Peekable<Lexer<'src>>,
+    lexer: Lexer<'src>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -61,8 +61,25 @@ impl KindContext for Error {
 impl<'src> Parser<'src> {
     pub fn new(source: &'src str) -> Self {
         Self {
-            lexer: Lexer::new(source).peekable(),
+            lexer: Lexer::new(source),
         }
+    }
+
+    /// Returns the next token without advancing the underlying lexer.
+    fn peek(&self) -> Option<Result<Token<'src>, Located<lexer::Error>>> {
+        // This simulates peeking by cloning the lexer and advancing the clone.
+        // This approach preserves direct access to the underlying [`Lexer`],
+        // which would otherwise be inaccessible if ownership were transferred
+        // to a [`Peekable`] wrapper.
+        //
+        // The drawback of this is we lose the benefit of caching and have to
+        // clone the lexer on every peek. However, the [`Lexer`] only holds
+        // lightweight state, so the cost of cloning is acceptable.
+        self.lexer.clone().next()
+    }
+
+    fn line(&self) -> usize {
+        self.lexer.line()
     }
 
     pub fn parse(mut self) -> color_eyre::Result<Vec<Stmt>> {
@@ -102,7 +119,7 @@ impl<'src> Parser<'src> {
     fn synchronize(&mut self) -> Vec<Report> {
         let mut errors = Vec::new();
         loop {
-            let Some(token) = self.lexer.peek() else {
+            let Some(token) = self.peek() else {
                 break;
             };
 
@@ -164,9 +181,9 @@ impl<'src> Parser<'src> {
         assert_eq!(if_token.kind, TokenKind::If);
         let line = if_token.line;
 
-        self.expect_kind(TokenKind::LeftParen, line)?;
+        self.expect_kind(TokenKind::LeftParen)?;
         let cond = self.expr()?;
-        self.expect_kind(TokenKind::RightParen, line)?;
+        self.expect_kind(TokenKind::RightParen)?;
 
         let then_block = Block::new(self.block()?);
 
@@ -236,7 +253,7 @@ impl<'src> Parser<'src> {
                 break;
             }
             // `unwrap` is OK here because the lexer has not been exhausted.
-            let token = self.lexer.peek().unwrap().as_ref().unwrap();
+            let token = self.peek().unwrap().unwrap();
             let Some(Rule { op, lbp, rbp }) = token.infix_rule() else {
                 break;
             };
@@ -271,13 +288,12 @@ impl<'src> Parser<'src> {
 
     fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
         let expr = self.expr_bp(0)?;
-        self.expect_kind(TokenKind::RightParen, token.line)
-            .map_err(|_| {
-                Error::custom(
-                    "MissingClosingParen",
-                    "expected ')' to close the parenthesized expression",
-                )
-            })?;
+        self.expect_kind(TokenKind::RightParen).map_err(|_| {
+            Error::custom(
+                "MissingClosingParen",
+                "expected ')' to close the parenthesized expression",
+            )
+        })?;
         Ok(expr)
     }
 
@@ -285,8 +301,8 @@ impl<'src> Parser<'src> {
     ///
     /// Returns `false` if the stream is exhausted and propagates lexer errors.
     fn check_if(&mut self, pred: impl FnOnce(&Token<'src>) -> bool) -> color_eyre::Result<bool> {
-        match self.lexer.peek() {
-            Some(Ok(token)) => Ok(pred(token)),
+        match self.peek() {
+            Some(Ok(token)) => Ok(pred(&token)),
             Some(Err(error)) => Err(Report::from(error.clone())),
             None => Ok(false),
         }
@@ -330,8 +346,8 @@ impl<'src> Parser<'src> {
     /// Reports [`Error::UnexpectedToken`] at `line` if the next token has a
     /// different kind, or [`Error::UnexpectedEOF`] if the stream is exhausted.
     /// Leaves a mismatched token in place and propagates lexer errors.
-    fn expect_kind(&mut self, kind: TokenKind, line: usize) -> color_eyre::Result<()> {
-        let error = match self.lexer.peek() {
+    fn expect_kind(&mut self, kind: TokenKind) -> color_eyre::Result<()> {
+        let error = match self.peek() {
             None => Error::UnexpectedEOF,
             Some(Err(e)) => return Err(e.clone().into()),
             Some(Ok(t)) => {
@@ -345,7 +361,7 @@ impl<'src> Parser<'src> {
                 }
             }
         };
-        Err(error.at_line(line).into())
+        Err(error.at_line(self.line()).into())
     }
 }
 
@@ -604,7 +620,7 @@ mod tests {
     #[case::kind_match(TokenKind::Let, Ok(()))]
     #[case::kind_diff(
         TokenKind::If,
-        Err("[line 7] UnexpectedToken: expected If, found Let".to_owned()),
+        Err("[line 1] UnexpectedToken: expected If, found Let".to_owned()),
     )]
     fn expect_kind_requires_the_given_kind(
         #[case] kind: TokenKind,
@@ -612,7 +628,7 @@ mod tests {
     ) {
         let mut parser = Parser::new("let");
 
-        let result = parser.expect_kind(kind, 7).map_err(|e| e.to_string());
+        let result = parser.expect_kind(kind).map_err(|e| e.to_string());
         assert_eq!(result, expected);
     }
 }
