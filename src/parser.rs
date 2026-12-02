@@ -213,6 +213,15 @@ impl<'src> Parser<'src> {
         Ok(())
     }
 
+    fn check(&mut self, kind: TokenKind) -> color_eyre::Result<bool> {
+        let Some(token) = self.lexer.peek().cloned() else {
+            return Ok(false);
+        };
+
+        let res = token.map(|t| t.kind == kind)?;
+        Ok(res)
+    }
+
     fn at_end(&mut self) -> color_eyre::Result<bool> {
         let Some(token) = self.lexer.peek().cloned() else {
             return Ok(true);
