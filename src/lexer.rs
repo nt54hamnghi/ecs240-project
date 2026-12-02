@@ -29,7 +29,7 @@ pub struct Lexer<'src> {
     inner: Peekable<CharIndices<'src>>,
     // Tracks the current source line, starting at 1
     line: usize,
-    at_eof: bool,
+    is_at_eof: bool,
 }
 
 impl<'src> Lexer<'src> {
@@ -41,7 +41,7 @@ impl<'src> Lexer<'src> {
             source,
             inner,
             line: 1,
-            at_eof: false,
+            is_at_eof: false,
         }
     }
 
@@ -103,9 +103,9 @@ impl<'src> Iterator for Lexer<'src> {
     fn next(&mut self) -> Option<Self::Item> {
         let (idx, ch) = match self.inner.next() {
             Some(next) => next,
-            None if self.at_eof => return None,
+            None if self.is_at_eof => return None,
             None => {
-                self.at_eof = true;
+                self.is_at_eof = true;
                 return Some(Ok(Token::new_eof(self.line)));
             }
         };
