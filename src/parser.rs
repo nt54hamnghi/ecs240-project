@@ -80,8 +80,13 @@ impl<'src> Parser<'src> {
             TokenKind::True | TokenKind::False => self.boolean(token),
             TokenKind::Ident => self.ident(token),
             TokenKind::LeftParen => self.group(token)?,
-            TokenKind::Minus => todo!(),
-            TokenKind::Bang => todo!(),
+            TokenKind::Minus | TokenKind::Bang => {
+                // `unwrap` is OK because the token is known to be `-` or `!`,
+                // so it must have a prefix rule.
+                let Rule { op, rbp, .. } = token.prefix_rule().unwrap();
+                let expr = self.expr_bp(rbp.unwrap())?;
+                Expr::new_unary(op, expr)
+            }
             _ => unreachable!("invalid expression token '{}'", token.lexeme),
         };
 
@@ -125,7 +130,7 @@ impl<'src> Parser<'src> {
 
     fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
         let expr = self.expr_bp(0)?;
-        self.expect(TokenKind::RightParen, token.line)
+        self.consume(TokenKind::RightParen, token.line)
             .map_err(|_| {
                 Error::custom(
                     "MissingClosingParen",
@@ -135,12 +140,16 @@ impl<'src> Parser<'src> {
         Ok(expr)
     }
 
-    fn expect(&mut self, kind: TokenKind, line: usize) -> color_eyre::Result<()> {
-        if self.at_end()? {
+    fn consume(&mut self, kind: TokenKind, line: usize) -> color_eyre::Result<()> {
+        let token = self
+            .lexer
+            .next()
+            .ok_or_else(|| Error::UnexpectedEOF.at_line(line))??;
+
+        if token.kind == TokenKind::EOF {
             return Err(Error::UnexpectedEOF.at_line(line).into());
         }
-        // `unwrap` is OK here because the lexer has not been exhausted.
-        let token = self.lexer.peek().unwrap().as_ref().unwrap();
+
         if token.kind != kind {
             let err = Error::UnexpectedToken {
                 want: kind,
@@ -170,6 +179,21 @@ struct Rule {
 }
 
 impl Token<'_> {
+    fn prefix_rule(&self) -> Option<Rule> {
+        let op = match self.kind {
+            TokenKind::Minus => Op::Neg,
+            TokenKind::Bang => Op::Not,
+            _ => return None,
+        };
+
+        Some(Rule {
+            op,
+            lbp: None,
+            // Bind tighter than every infix operator.
+            rbp: Some(13),
+        })
+    }
+
     fn infix_rule(&self) -> Option<Rule> {
         let (op, lbp, rbp) = match self.kind {
             // Logical OR
@@ -218,6 +242,16 @@ mod tests {
     #[case::grouped_ident("(item)", Expr::Ident("item".to_owned()))]
     fn parses_primary_expression(#[case] source: &str, #[case] expected: Expr) {
         let mut parser = Parser::new(source);
+
+        assert_eq!(parser.expr().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::negation("-a", Op::Neg)]
+    #[case::logical_not("!a", Op::Not)]
+    fn parses_unary_expression(#[case] source: &str, #[case] op: Op) {
+        let mut parser = Parser::new(source);
+        let expected = Expr::new_unary(op, Expr::Ident("a".to_owned()));
 
         assert_eq!(parser.expr().unwrap(), expected);
     }
@@ -288,6 +322,21 @@ mod tests {
                 Expr::Ident("c".to_owned()),
             ),
         );
+
+        assert_eq!(parser.expr().unwrap(), expected);
+    }
+
+    #[test]
+    fn parses_composed_expression_with_grouping() {
+        let mut parser = Parser::new("-a * (b + c) / d");
+        let negated = Expr::new_unary(Op::Neg, Expr::Ident("a".to_owned()));
+        let sum = Expr::new_binary(
+            Expr::Ident("b".to_owned()),
+            Op::Add,
+            Expr::Ident("c".to_owned()),
+        );
+        let product = Expr::new_binary(negated, Op::Mul, sum);
+        let expected = Expr::new_binary(product, Op::Div, Expr::Ident("d".to_owned()));
 
         assert_eq!(parser.expr().unwrap(), expected);
     }
