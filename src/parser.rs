@@ -160,7 +160,7 @@ impl<'src> Parser<'src> {
         };
 
         loop {
-            if self.at_end()? {
+            if self.check_end()? {
                 break;
             }
             // `unwrap` is OK here because the lexer has not been exhausted.
@@ -209,6 +209,36 @@ impl<'src> Parser<'src> {
         Ok(expr)
     }
 
+    /// Returns whether the next token has the matching kind without consuming it.
+    ///
+    /// Returns `false` if the lexer is exhausted and propagates any lexer error.
+    fn check(&mut self, kind: TokenKind) -> color_eyre::Result<bool> {
+        let Some(token) = self.lexer.peek().cloned() else {
+            return Ok(false);
+        };
+
+        let res = token.map(|t| t.kind == kind)?;
+        Ok(res)
+    }
+
+    /// Returns whether the parser has reached the end of the token stream.
+    ///
+    /// A lexer exhausted after emitting its EOF token is also treated as being
+    /// at the end. Any lexer error encountered while peeking is propagated.
+    fn check_end(&mut self) -> color_eyre::Result<bool> {
+        let Some(token) = self.lexer.peek().cloned() else {
+            return Ok(true);
+        };
+
+        let res = token.map(|t| t.kind == TokenKind::EOF)?;
+        Ok(res)
+    }
+
+    /// Consumes the next token, requiring it to have the expected kind.
+    ///
+    /// Returns an [`Error::UnexpectedEOF`] if the token stream is exhausted or
+    /// the next token is EOF, and an [`Error::UnexpectedToken`] if its kind does
+    /// not match `kind`.
     fn consume(&mut self, kind: TokenKind, line: usize) -> color_eyre::Result<()> {
         let token = self
             .lexer
@@ -220,32 +250,15 @@ impl<'src> Parser<'src> {
         }
 
         if token.kind != kind {
-            let err = Error::UnexpectedToken {
+            return Err(Error::UnexpectedToken {
                 want: kind,
                 actual: token.kind,
             }
-            .at_line(line);
-            return Err(err.into());
+            .at_line(line)
+            .into());
         }
+
         Ok(())
-    }
-
-    fn check(&mut self, kind: TokenKind) -> color_eyre::Result<bool> {
-        let Some(token) = self.lexer.peek().cloned() else {
-            return Ok(false);
-        };
-
-        let res = token.map(|t| t.kind == kind)?;
-        Ok(res)
-    }
-
-    fn at_end(&mut self) -> color_eyre::Result<bool> {
-        let Some(token) = self.lexer.peek().cloned() else {
-            return Ok(true);
-        };
-
-        let res = token.map(|t| t.kind == TokenKind::EOF)?;
-        Ok(res)
     }
 }
 
