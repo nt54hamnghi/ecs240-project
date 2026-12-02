@@ -1,5 +1,8 @@
 use std::iter::Peekable;
 
+use color_eyre::Section;
+use color_eyre::eyre::{Report, eyre};
+
 use crate::ast::expr::{self, Expr, Op};
 use crate::ast::stmt::{Block, Stmt};
 use crate::error::{AlphaContext, KindContext};
@@ -7,11 +10,16 @@ use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
 
 pub fn parse(source: &str) -> color_eyre::Result<Vec<Stmt>> {
-    if source.is_empty() {
-        return Ok(vec![]);
-    }
     let mut parser = Parser::new(source);
-    parser.prog()
+    parser.parse()
+}
+
+fn collect_errors(errors: Vec<Report>) -> Report {
+    errors
+        .into_iter()
+        .fold(eyre!("failed to parse Alpha source"), |report, error| {
+            report.section(format!("{error:#}"))
+        })
 }
 
 // This parser uses Pratt parsing, following the approach described at:
@@ -51,14 +59,78 @@ impl KindContext for Error {
 }
 
 impl<'src> Parser<'src> {
-    fn new(source: &'src str) -> Self {
+    pub fn new(source: &'src str) -> Self {
         Self {
             lexer: Lexer::new(source).peekable(),
         }
     }
 
-    fn prog(&mut self) -> color_eyre::Result<Vec<Stmt>> {
-        todo!()
+    pub fn parse(mut self) -> color_eyre::Result<Vec<Stmt>> {
+        let (prog, errors) = self.prog();
+        if !errors.is_empty() {
+            return Err(collect_errors(errors));
+        }
+        Ok(prog)
+    }
+
+    pub fn analyze(mut self) -> (Vec<Stmt>, Vec<Report>) {
+        self.prog()
+    }
+
+    fn prog(&mut self) -> (Vec<Stmt>, Vec<Report>) {
+        let mut prog = Vec::new();
+        let mut errors = Vec::new();
+        loop {
+            match self.check_end() {
+                Ok(at_end) if at_end => break,
+                Ok(_) => match self.stmt() {
+                    Ok(stmt) => prog.push(stmt),
+                    Err(err) => {
+                        errors.push(err);
+                        errors.extend(self.synchronize());
+                    }
+                },
+                Err(err) => {
+                    errors.push(err);
+                    self.lexer.next();
+                }
+            }
+        }
+        (prog, errors)
+    }
+
+    fn synchronize(&mut self) -> Vec<Report> {
+        let mut errors = Vec::new();
+        loop {
+            let Some(token) = self.lexer.peek() else {
+                break;
+            };
+
+            match token {
+                Ok(token) => match token.kind {
+                    TokenKind::Semicolon => {
+                        self.lexer.next();
+                        break;
+                    }
+                    TokenKind::RightBrace
+                    | TokenKind::Let
+                    | TokenKind::If
+                    | TokenKind::Loop
+                    | TokenKind::Break
+                    | TokenKind::Fun
+                    | TokenKind::Return
+                    | TokenKind::EOF => break,
+                    _ => {
+                        self.lexer.next();
+                    }
+                },
+                Err(err) => {
+                    errors.push(Report::from(err.clone()));
+                    self.lexer.next();
+                }
+            }
+        }
+        errors
     }
 
     // Choose between block-stmt and func-stmt
