@@ -61,7 +61,59 @@ impl<'src> Parser<'src> {
         todo!()
     }
 
+    // Choose between block-stmt and func-stmt
     fn stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse a group of statements inside { } (block)
+    pub fn block(&mut self) -> color_eyre::Result<Vec<Stmt>> {
+        todo!()
+    }
+
+    // Parse expression statements (those followed by ;)
+    pub fn expr_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse variable declarations
+    pub fn let_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse variable assignments
+    pub fn assign_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse If-else statements
+    pub fn if_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse loop statement
+    pub fn loop_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse break statement
+    pub fn break_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse return statement
+    pub fn return_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse a function declaration
+    pub fn fun_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        todo!()
+    }
+
+    // Parse function parameters
+    // Returns Vec<String> instead of Stmt because parameters are simply a collection of identifiers, not statements
+    pub fn params(&mut self) -> color_eyre::Result<Vec<String>> {
         todo!()
     }
 

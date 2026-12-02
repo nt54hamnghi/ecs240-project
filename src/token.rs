@@ -68,5 +68,6 @@ pub enum TokenKind {
     False,
 
     /// End of input.
+    #[allow(clippy::upper_case_acronyms)]
     EOF,
 }
