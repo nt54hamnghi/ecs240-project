@@ -192,7 +192,10 @@ impl<'src> Parser<'src> {
 
     // Parse expression statements (those followed by ;)
     pub fn expr_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        let expr = self.expr()?;
+        self.expect(TokenKind::Semicolon)?;
+
+        Ok(Stmt::new_expr(expr))
     }
 
     // Parse variable declarations
@@ -902,6 +905,28 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "[line 1] SyntaxError: expected ';', found end of input"
+        );
+    }
+
+    #[test]
+    fn parses_expr_stmt() {
+        let mut parser = Parser::new("1 + 2; }");
+        let expr = Expr::new_binary(Expr::Integer(1), Op::Add, Expr::Integer(2));
+
+        assert_eq!(parser.expr_stmt().unwrap(), Stmt::new_expr(expr));
+        assert!(parser.check_kind(TokenKind::RightBrace).unwrap());
+    }
+
+    #[rstest]
+    #[case::end_of_input("1 + 2", "end of input")]
+    #[case::before_closing_brace("1 + 2 }", "'}'")]
+    fn reports_missing_expr_stmt_semicolon(#[case] source: &str, #[case] found: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.expr_stmt().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("[line 1] SyntaxError: expected ';', found {found}")
         );
     }
 }
