@@ -86,6 +86,7 @@ impl<'src> Parser<'src> {
         self.prog()
     }
 
+    // <prog> ::= <stmt>*
     fn prog(&mut self) -> (Vec<Stmt>, Vec<Report>) {
         let mut prog = Vec::new();
         let mut errors = Vec::new();
@@ -148,7 +149,7 @@ impl<'src> Parser<'src> {
         errors
     }
 
-    // Choose between let-stmt and func-stmt
+    // <stmt> ::= <let-stmt> | <func-stmt>
     fn stmt(&mut self) -> color_eyre::Result<Stmt> {
         if self.check_kind(TokenKind::Fun)? {
             self.fun_stmt()
@@ -167,7 +168,7 @@ impl<'src> Parser<'src> {
         }
     }
 
-    // Parse a group of statements inside { } (block)
+    // <block-stmt> ::= "{" <item-stmt>* "}"
     pub fn block_stmt(&mut self) -> color_eyre::Result<Vec<Stmt>> {
         // Consume the left brace
         self.expect(TokenKind::LeftBrace)?;
@@ -185,12 +186,14 @@ impl<'src> Parser<'src> {
         Ok(stmts)
     }
 
-    // Parse an individual item of statement
+    // <item-stmt> ::= <let-stmt> | <assign-stmt> | <if-stmt>
+    //               | <loop-stmt> | <break-stmt> | <return-stmt>
+    //               | <expr-stmt>
     pub fn item_stmt(&mut self) -> color_eyre::Result<Stmt> {
         todo!()
     }
 
-    // Parse expression statements (those followed by ;)
+    // <expr-stmt> ::= <expr> ";"
     pub fn expr_stmt(&mut self) -> color_eyre::Result<Stmt> {
         let expr = self.expr()?;
         self.expect(TokenKind::Semicolon)?;
@@ -198,7 +201,8 @@ impl<'src> Parser<'src> {
         Ok(Stmt::new_expr(expr))
     }
 
-    // Parse variable declarations
+    // <let-stmt> ::= "let" IDENT ("," IDENT)* ";"
+    //              | "let" IDENT "=" <expr> ";"
     pub fn let_stmt(&mut self) -> color_eyre::Result<Stmt> {
         self.expect(TokenKind::Let)?;
         let name = self.name()?;
@@ -225,7 +229,7 @@ impl<'src> Parser<'src> {
         }
     }
 
-    // Parse variable assignments
+    // <assign-stmt> ::= IDENT "=" <expr> ";"
     pub fn assign_stmt(&mut self) -> color_eyre::Result<Stmt> {
         let name = self.name()?;
         self.expect(TokenKind::Equal)?;
@@ -235,12 +239,13 @@ impl<'src> Parser<'src> {
         Ok(Stmt::new_assign(name, value))
     }
 
+    // IDENT
     fn name(&mut self) -> color_eyre::Result<String> {
         let token = self.expect(TokenKind::Ident)?;
         Ok(token.lexeme.to_owned())
     }
 
-    // Parse If-else statements
+    // <if-stmt> ::= "if" "(" <expr> ")" <block-stmt> ("else" <block-stmt>)?
     pub fn if_stmt(&mut self) -> color_eyre::Result<Stmt> {
         self.expect(TokenKind::If)?;
         self.expect(TokenKind::LeftParen)?;
@@ -257,12 +262,12 @@ impl<'src> Parser<'src> {
         Ok(Stmt::new_if(cond, then_block, else_block))
     }
 
-    // Parse loop statement
+    // <loop-stmt> ::= "loop" <block-stmt>
     pub fn loop_stmt(&mut self) -> color_eyre::Result<Stmt> {
         todo!()
     }
 
-    // Parse break statement
+    // <break-stmt> ::= "break" ";"
     pub fn break_stmt(&mut self) -> color_eyre::Result<Stmt> {
         self.expect(TokenKind::Break)?;
         self.expect(TokenKind::Semicolon)?;
@@ -270,7 +275,7 @@ impl<'src> Parser<'src> {
         Ok(Stmt::Break)
     }
 
-    // Parse return statement
+    // <return-stmt> ::= "return" <expr>? ";"
     pub fn return_stmt(&mut self) -> color_eyre::Result<Stmt> {
         self.expect(TokenKind::Return)?;
         let value = if self
@@ -285,21 +290,31 @@ impl<'src> Parser<'src> {
         Ok(Stmt::new_return(value))
     }
 
-    // Parse a function declaration
+    // <func-stmt> ::= "fun" IDENT "(" <param>? ")" <block-stmt>
     pub fn fun_stmt(&mut self) -> color_eyre::Result<Stmt> {
         todo!()
     }
 
-    // Parse function parameters
+    // <param> ::= IDENT ("," IDENT)*
     // Returns Vec<String> instead of Stmt because parameters are simply a collection of identifiers, not statements
     pub fn params(&mut self) -> color_eyre::Result<Vec<String>> {
         todo!()
     }
 
+    // <expr> ::= <or>
     fn expr(&mut self) -> color_eyre::Result<Expr> {
         self.expr_bp(0)
     }
 
+    // Pratt binding powers encode these precedence rules.
+    // <or>         ::= <or> "|" <and> | <and>
+    // <and>        ::= <and> "&" <equality> | <equality>
+    // <equality>   ::= <equality> ("==" | "!=") <comparison> | <comparison>
+    // <comparison> ::= <comparison> (">" | ">=" | "<" | "<=") <term> | <term>
+    // <term>       ::= <term> ("+" | "-") <factor> | <factor>
+    // <factor>     ::= <factor> ("*" | "/") <unary> | <unary>
+    // <unary>      ::= ("!" | "-") <unary> | <primary>
+    // <primary>    ::= INT | BOOL | IDENT | "(" <expr> ")" | <call-expr>
     fn expr_bp(&mut self, min_bp: usize) -> color_eyre::Result<Expr> {
         // `unwrap` is OK here as the lexer always yields an EOF token before returning `None`.
         // Reaching `None` here indicates a bug in the parser, which should stop at EOF.
@@ -342,6 +357,7 @@ impl<'src> Parser<'src> {
         Ok(lhs)
     }
 
+    // INT alternative of <primary>.
     fn integer(&mut self, token: Token) -> Expr {
         assert_eq!(token.kind, TokenKind::Integer);
         // unwrap is OK because the lexer should only produce
@@ -349,16 +365,19 @@ impl<'src> Parser<'src> {
         token.lexeme.parse::<i64>().unwrap().into()
     }
 
+    // BOOL alternative of <primary>.
     fn boolean(&mut self, token: Token) -> Expr {
         assert!(matches!(token.kind, TokenKind::True | TokenKind::False));
         (token.kind == TokenKind::True).into()
     }
 
+    // IDENT alternative of <primary>.
     fn ident(&self, token: Token) -> Expr {
         assert_eq!(token.kind, TokenKind::Ident);
         Expr::Ident(token.lexeme.to_owned())
     }
 
+    // "(" <expr> ")" alternative of <primary>.
     fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
         let expr = self.expr_bp(0)?;
         self.expect(TokenKind::RightParen)?;
