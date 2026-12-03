@@ -37,25 +37,33 @@ pub enum Error {
     Syntax { message: String },
 }
 
-impl Error {
-    fn syntax(message: &'static str) -> Self {
-        Error::Syntax {
-            message: message.into(),
-        }
-    }
-
-    fn unexpect_token(want: TokenKind, actual: TokenKind) -> Self {
-        let msg = format!("expected {want:?}, found {actual:?}");
-        Error::Syntax { message: msg }
-    }
-}
-
 impl KindContext for Error {
     fn kind(&self) -> &'static str {
         match self {
             Self::UnexpectedEOF => "UnexpectedEOF",
             Self::Syntax { .. } => "SyntaxError",
         }
+    }
+}
+
+impl<'src> Parser<'src> {
+    /// Creates a syntax error with the given message at the current line.
+    fn syntax_error(&self, message: &'static str) -> Located<Error> {
+        Error::Syntax {
+            message: message.into(),
+        }
+        .at_line(self.line())
+    }
+
+    /// Creates a syntax error at the current line with the expected and actual token kinds.
+    fn token_error(&self, want: TokenKind, actual: TokenKind) -> Located<Error> {
+        let msg = format!("expected {want:?}, found {actual:?}");
+        Error::Syntax { message: msg }.at_line(self.line())
+    }
+
+    /// Creates an unexpected end-of-input error at the current line.
+    fn eof_error(&self) -> Located<Error> {
+        Error::UnexpectedEOF.at_line(self.line())
     }
 }
 
@@ -140,7 +148,7 @@ impl<'src> Parser<'src> {
         errors
     }
 
-    // Choose between block-stmt and func-stmt
+    // Choose between let-stmt and func-stmt
     fn stmt(&mut self) -> color_eyre::Result<Stmt> {
         if self.check_kind(TokenKind::Fun)? {
             self.fun_stmt()
@@ -148,10 +156,12 @@ impl<'src> Parser<'src> {
             self.let_stmt()
         } else {
             let error = match self.lexer.next().transpose()? {
-                None => Error::UnexpectedEOF.into(),
-                Some(t) => Error::syntax("only 'let' or 'fun' are allowed as top-level items")
-                    .at(t.line, t.lexeme)
-                    .into(),
+                None => self.eof_error().into(),
+                Some(t) => Error::Syntax {
+                    message: "only 'let' or 'fun' are allowed as top-level items".to_owned(),
+                }
+                .at(t.line, t.lexeme)
+                .into(),
             };
             Err(error)
         }
@@ -207,8 +217,7 @@ impl<'src> Parser<'src> {
             self.expect(TokenKind::Semicolon)?;
             Ok(Stmt::new_let(names, None))
         } else {
-            let error = Error::syntax("expected ';', '=', or ',' after the variable name")
-                .at_line(self.line());
+            let error = self.syntax_error("expected ';', '=', or ',' after the variable name");
             Err(error.into())
         }
     }
@@ -226,7 +235,7 @@ impl<'src> Parser<'src> {
     fn name(&mut self) -> color_eyre::Result<String> {
         let token = self
             .consume_kind(TokenKind::Ident)?
-            .ok_or(Error::UnexpectedEOF.at_line(self.line()))?;
+            .ok_or(self.eof_error())?;
 
         Ok(token.lexeme.to_owned())
     }
@@ -340,7 +349,7 @@ impl<'src> Parser<'src> {
     fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
         let expr = self.expr_bp(0)?;
         self.expect(TokenKind::RightParen)
-            .map_err(|_| Error::syntax("expected ')' to close the parenthesized expression"))?;
+            .map_err(|_| self.syntax_error("expected ')' to close the parenthesized expression"))?;
         Ok(expr)
     }
 
@@ -351,12 +360,12 @@ impl<'src> Parser<'src> {
     /// Returns the next token without advancing the underlying lexer.
     fn peek(&self) -> Option<Result<Token<'src>, Located<lexer::Error>>> {
         // This simulates peeking by cloning the lexer and advancing the clone.
-        // This apreserves access to the underlying [`Lexer`], which would otherwise
+        // This preserves access to the underlying [`Lexer`], which would otherwise
         // be inaccessible if ownership were transferred to a [`Peekable`] wrapper.
         //
         // The drawback of this is we lose the benefit of caching and have to
-        // clone the lexer on every peek. However, the [`Lexer`] only holds
-        // lightweight state, so the cost of cloning is acceptable.
+        // clone the lexer on every peek. However, cloning this `Lexer` is cheap.
+        // It copies some lightweight stack states without any heap allocation.
         self.lexer.clone().next()
     }
 
@@ -400,7 +409,7 @@ impl<'src> Parser<'src> {
                 kind: TokenKind::EOF,
                 ..
             })
-            | None => Err(Error::UnexpectedEOF.at_line(self.line()).into()),
+            | None => Err(self.eof_error().into()),
             Some(token) => {
                 if !pred(&token) {
                     return Ok(None);
@@ -428,17 +437,17 @@ impl<'src> Parser<'src> {
     /// Leaves a mismatched token in place and propagates lexer errors.
     fn expect(&mut self, kind: TokenKind) -> color_eyre::Result<()> {
         let error = match self.peek() {
-            None => Error::UnexpectedEOF,
+            None => self.eof_error(),
             Some(Err(e)) => return Err(e.clone().into()),
             Some(Ok(t)) => {
                 if t.kind == kind {
                     self.lexer.next();
                     return Ok(());
                 }
-                Error::unexpect_token(kind, t.kind)
+                self.token_error(kind, t.kind)
             }
         };
-        Err(error.at_line(self.line()).into())
+        Err(error.into())
     }
 }
 
@@ -616,12 +625,10 @@ mod tests {
     fn reports_missing_closing_paren() {
         let mut parser = Parser::new("(42");
         let error = parser.expr().unwrap_err();
-        let error = error.downcast_ref::<Error>().unwrap();
 
-        assert_eq!(error.kind(), "SyntaxError");
         assert_eq!(
             error.to_string(),
-            "expected ')' to close the parenthesized expression"
+            "[line 1] SyntaxError: expected ')' to close the parenthesized expression"
         );
     }
 
