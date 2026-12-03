@@ -160,7 +160,7 @@ impl<'src> Parser<'src> {
     // Parse a group of statements inside { } (block)
     pub fn block_stmt(&mut self) -> color_eyre::Result<Vec<Stmt>> {
         // Consume the left brace
-        self.expect_kind(TokenKind::LeftBrace)?;
+        self.expect(TokenKind::LeftBrace)?;
 
         let mut stmts = Vec::new();
         // Parse all statements until the right brace or EOF
@@ -169,7 +169,7 @@ impl<'src> Parser<'src> {
         }
 
         // Consume the right brace
-        self.expect_kind(TokenKind::RightBrace)?;
+        self.expect(TokenKind::RightBrace)?;
 
         // Construct and return the block
         Ok(stmts)
@@ -187,20 +187,46 @@ impl<'src> Parser<'src> {
 
     // Parse variable declarations
     pub fn let_stmt(&mut self) -> color_eyre::Result<Stmt> {
+        //         let let_token = self.lexer.next().unwrap()?;
+        //         assert_eq!(let_token.kind, TokenKind::Let);
+        //         let line = let_token.line;
+        //
+        //         let mut names = vec![self.identifier(line)?];
+        //         while self.check(TokenKind::Comma)? {
+        //             let _ = self.lexer.next();
+        //             names.push(self.identifier(line)?);
+        //         }
+        //
+        //         let init = if self.check(TokenKind::Equal)? {
+        //             let _ = self.lexer.next();
+        //             Some(self.expr()?)
+        //         } else {
+        //             None
+        //         };
+        //
+        //         self.consume(TokenKind::Semicolon, line)?;
+        //         Ok(Stmt::new_let(names, init))
         todo!()
     }
 
     // Parse variable assignments
     pub fn assign_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        let name_token = self
+            .consume_kind(TokenKind::Ident)?
+            .ok_or(Error::UnexpectedEOF.at_line(self.line()))?;
+        self.expect(TokenKind::Equal)?;
+        let value = self.expr()?;
+        self.expect(TokenKind::Semicolon)?;
+
+        Ok(Stmt::new_assign(name_token.lexeme.to_owned(), value))
     }
 
     // Parse If-else statements
     pub fn if_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        self.expect_kind(TokenKind::If)?;
-        self.expect_kind(TokenKind::LeftParen)?;
+        self.expect(TokenKind::If)?;
+        self.expect(TokenKind::LeftParen)?;
         let cond = self.expr()?;
-        self.expect_kind(TokenKind::RightParen)?;
+        self.expect(TokenKind::RightParen)?;
         let then_block = self.block_stmt()?;
         let else_block = if self.check_kind(TokenKind::Else)? {
             let _ = self.lexer.next();
@@ -303,7 +329,7 @@ impl<'src> Parser<'src> {
 
     fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
         let expr = self.expr_bp(0)?;
-        self.expect_kind(TokenKind::RightParen)
+        self.expect(TokenKind::RightParen)
             .map_err(|_| Error::syntax("expected ')' to close the parenthesized expression"))?;
         Ok(expr)
     }
@@ -373,7 +399,7 @@ impl<'src> Parser<'src> {
     /// Reports [`Error::Syntax`] at `line` if the next token has a
     /// different kind, or [`Error::UnexpectedEOF`] if the stream is exhausted.
     /// Leaves a mismatched token in place and propagates lexer errors.
-    fn expect_kind(&mut self, kind: TokenKind) -> color_eyre::Result<()> {
+    fn expect(&mut self, kind: TokenKind) -> color_eyre::Result<()> {
         let error = match self.peek() {
             None => Error::UnexpectedEOF,
             Some(Err(e)) => return Err(e.clone().into()),
@@ -386,6 +412,29 @@ impl<'src> Parser<'src> {
             }
         };
         Err(error.at_line(self.line()).into())
+    }
+
+    fn identifier(&mut self, line: usize) -> color_eyre::Result<String> {
+        //         let token = self
+        //             .lexer
+        //             .next()
+        //             .ok_or_else(|| Error::UnexpectedEOF.at_line(line))??;
+        //
+        //         if token.kind == TokenKind::EOF {
+        //             return Err(Error::UnexpectedEOF.at_line(line).into());
+        //         }
+        //
+        //         if token.kind != TokenKind::Ident {
+        //             let err = Error::UnexpectedToken {
+        //                 want: TokenKind::Ident,
+        //                 actual: token.kind,
+        //             }
+        //             .at_line(line);
+        //             return Err(err.into());
+        //         }
+        //         Ok(token.lexeme.to_owned())
+
+        todo!()
     }
 }
 
@@ -652,7 +701,7 @@ mod tests {
     ) {
         let mut parser = Parser::new("let");
 
-        let result = parser.expect_kind(kind).map_err(|e| e.to_string());
+        let result = parser.expect(kind).map_err(|e| e.to_string());
         assert_eq!(result, expected);
     }
 
@@ -735,5 +784,70 @@ mod tests {
 
         assert_eq!(errors.len(), error_count);
         assert!(parser.check_kind(next).unwrap());
+    }
+
+    //     #[test]
+    //     fn parses_let_with_one_name_and_no_value() {
+    //         let mut parser = Parser::new("let x;");
+    //         let expected = Stmt::new_let(vec!["x".to_owned()], None);
+    //         assert_eq!(parser.let_stmt().unwrap(), expected);
+    //     }
+    //
+    //     #[test]
+    //     fn parses_let_with_value() {
+    //         let mut parser = Parser::new("let x = 1 + 2;");
+    //         let expected = Stmt::new_let(
+    //             vec!["x".to_owned()],
+    //             Some(Expr::new_binary(
+    //                 Expr::Integer(1),
+    //                 Op::Add,
+    //                 Expr::Integer(2),
+    //             )),
+    //         );
+    //         assert_eq!(parser.let_stmt().unwrap(), expected);
+    //     }
+    //
+    //     #[test]
+    //     fn parses_let_with_multiple_names() {
+    //         let mut parser = Parser::new("let a, b, c = true;");
+    //         let expected = Stmt::new_let(
+    //             vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+    //             Some(Expr::Boolean(true)),
+    //         );
+    //         assert_eq!(parser.let_stmt().unwrap(), expected);
+    //     }
+    //
+    //     #[rstest]
+    //     #[case::missing_name("let = 1;")]
+    //     #[case::missing_name_after_comma("let a, = 1;")]
+    //     #[case::missing_semicolon("let a = 1")]
+    //     fn reports_invalid_let(#[case] source: &str) {
+    //         let mut parser = Parser::new(source);
+    //         assert!(parser.let_stmt().is_err());
+    //     }
+
+    #[test]
+    fn parses_assignment() {
+        let mut parser = Parser::new("x = x * 2;");
+        let expected = Stmt::new_assign(
+            "x".to_owned(),
+            Expr::new_binary(Expr::Ident("x".to_owned()), Op::Mul, Expr::Integer(2)),
+        );
+
+        assert_eq!(parser.assign_stmt().unwrap(), expected);
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_equal("x 1;", "expected Equal, found Integer")]
+    #[case::missing_semicolon("x = 1", "expected Semicolon, found EOF")]
+    fn reports_invalid_assignment(#[case] source: &str, #[case] message: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.assign_stmt().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("[line 1] SyntaxError: {message}")
+        );
     }
 }
