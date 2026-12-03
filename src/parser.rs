@@ -187,12 +187,39 @@ impl<'src> Parser<'src> {
 
     // Parse break statement
     pub fn break_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        // Consume the `break` keyword
+        let break_token = self.lexer.next().unwrap()?;
+
+        // Verify the keyword
+        assert_eq!(break_token.kind, TokenKind::Break);
+
+        // Expect the semicolon
+        self.expect_kind(TokenKind::Semicolon, break_token.line)?;
+
+        // Construct and return the AST node
+        Ok(Stmt::Break)
     }
 
     // Parse return statement
     pub fn return_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        // Consume the `return` keyword
+        let return_token = self.lexer.next().unwrap()?;
+
+        // Verify the keyword
+        assert_eq!(return_token.kind, TokenKind::Return);
+
+        // Parse the optional expression
+        let value = if self.check_kind(TokenKind::Semicolon)? {
+            None
+        } else {
+            Some(self.expr()?)          // ReturnStmt expects an Option<Expr>
+        };
+
+        // Expect the semicolon
+        self.expect_kind(TokenKind::Semicolon, return_token.line)?;
+
+        // Construct and return the AST node
+        Ok(Stmt::new_return(value))
     }
 
     // Parse a function declaration
