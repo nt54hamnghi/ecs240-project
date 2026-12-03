@@ -57,7 +57,7 @@ impl<'src> Parser<'src> {
 
     /// Creates a syntax error at the current line with the expected and actual token kinds.
     fn token_error(&self, want: TokenKind, actual: TokenKind) -> Located<Error> {
-        let msg = format!("expected {want:?}, found {actual:?}");
+        let msg = format!("expected {want}, found {actual}");
         Error::Syntax { message: msg }.at_line(self.line())
     }
 
@@ -233,10 +233,7 @@ impl<'src> Parser<'src> {
     }
 
     fn name(&mut self) -> color_eyre::Result<String> {
-        let token = self
-            .consume_kind(TokenKind::Ident)?
-            .ok_or(self.eof_error())?;
-
+        let token = self.expect(TokenKind::Ident)?;
         Ok(token.lexeme.to_owned())
     }
 
@@ -348,8 +345,7 @@ impl<'src> Parser<'src> {
 
     fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
         let expr = self.expr_bp(0)?;
-        self.expect(TokenKind::RightParen)
-            .map_err(|_| self.syntax_error("expected ')' to close the parenthesized expression"))?;
+        self.expect(TokenKind::RightParen)?;
         Ok(expr)
     }
 
@@ -423,29 +419,27 @@ impl<'src> Parser<'src> {
     ///
     /// # Return
     /// - `Ok(Some(token))` if the kind matches. The token is consumed.
-    /// - `Ok(None)` if the predicate fails. The token stays in place.
+    /// - `Ok(None)` if kind doesn't match. The token stays in place.
     /// - `Err` if the lexer reports an error, yields an EOF token, or is
     ///   exhausted.
     fn consume_kind(&mut self, kind: TokenKind) -> color_eyre::Result<Option<Token<'src>>> {
         self.consume_if(|token| token.kind == kind)
     }
 
-    /// Requires and consumes the next token of the given kind.
+    /// Consumes and returns the next token if its kind matches.
     ///
-    /// Reports [`Error::Syntax`] at `line` if the next token has a
-    /// different kind, or [`Error::UnexpectedEOF`] if the stream is exhausted.
-    /// Leaves a mismatched token in place and propagates lexer errors.
-    fn expect(&mut self, kind: TokenKind) -> color_eyre::Result<()> {
-        let error = match self.peek() {
+    /// If the next token has a different kind, consumes it and reports
+    /// [`Error::Syntax`] at the current line.
+    ///
+    /// Reports [`Error::UnexpectedEOF`] if the stream is exhausted and
+    /// propagates lexer errors.
+    ///
+    /// Use [`Self::consume_kind`] to leave a mismatched token in place.
+    fn expect(&mut self, kind: TokenKind) -> color_eyre::Result<Token<'_>> {
+        let error = match self.lexer.next().transpose()? {
             None => self.eof_error(),
-            Some(Err(e)) => return Err(e.clone().into()),
-            Some(Ok(t)) => {
-                if t.kind == kind {
-                    self.lexer.next();
-                    return Ok(());
-                }
-                self.token_error(kind, t.kind)
-            }
+            Some(t) if t.kind != kind => self.token_error(kind, t.kind),
+            Some(t) => return Ok(t),
         };
         Err(error.into())
     }
@@ -628,7 +622,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "[line 1] SyntaxError: expected ')' to close the parenthesized expression"
+            "[line 1] SyntaxError: expected ')', found end of input",
         );
     }
 
@@ -701,19 +695,20 @@ mod tests {
     }
 
     #[rstest]
-    #[case::kind_match(TokenKind::Let, Ok(()))]
+    #[case::kind_match(TokenKind::Let, Ok(Token::new("let", TokenKind::Let, 1)))]
     #[case::kind_diff(
         TokenKind::If,
-        Err("[line 1] SyntaxError: expected If, found Let".to_owned()),
+        Err("[line 1] SyntaxError: expected 'if', found 'let'".to_owned()),
     )]
     fn expect_kind_requires_the_given_kind(
         #[case] kind: TokenKind,
-        #[case] expected: Result<(), String>,
+        #[case] expected: Result<Token<'static>, String>,
     ) {
         let mut parser = Parser::new("let");
 
         let result = parser.expect(kind).map_err(|e| e.to_string());
         assert_eq!(result, expected);
+        assert_eq!(parser.lexer.next().unwrap().unwrap(), Token::new_eof(1));
     }
 
     #[rstest]
@@ -743,10 +738,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_opening_paren("if ready) {}", "expected LeftParen, found Ident")]
-    #[case::missing_closing_paren("if (ready {}", "expected RightParen, found LeftBrace")]
-    #[case::missing_then_block("if (ready)", "expected LeftBrace, found EOF")]
-    #[case::missing_else_block("if (ready) {} else", "expected LeftBrace, found EOF")]
+    #[case::missing_opening_paren("if ready) {}", "expected '(', found identifier")]
+    #[case::missing_closing_paren("if (ready {}", "expected ')', found '{'")]
+    #[case::missing_then_block("if (ready)", "expected '{', found end of input")]
+    #[case::missing_else_block("if (ready) {} else", "expected '{', found end of input")]
     fn reports_malformed_if_stmt(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.if_stmt().unwrap_err();
@@ -767,8 +762,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_opening_brace("}", "expected LeftBrace, found RightBrace")]
-    #[case::missing_closing_brace("{", "expected RightBrace, found EOF")]
+    #[case::missing_opening_brace("}", "expected '{', found '}'")]
+    #[case::missing_closing_brace("{", "expected '}', found end of input")]
     fn reports_malformed_block(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.block_stmt().unwrap_err();
@@ -810,8 +805,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_equal("x 1;", "expected Equal, found Integer")]
-    #[case::missing_semicolon("x = 1", "expected Semicolon, found EOF")]
+    #[case::missing_equal("x 1;", "expected '=', found integer")]
+    #[case::missing_semicolon("x = 1", "expected ';', found end of input")]
     fn reports_invalid_assign(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.assign_stmt().unwrap_err();
