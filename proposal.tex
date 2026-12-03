@@ -169,7 +169,8 @@ Analysis}~\cite{moller-schwartzbach-spa}.
 <item-stmt>      ::= <let-stmt> | <assign-stmt> | <if-stmt>
                   | <loop-stmt> | <break-stmt> | <return-stmt>
                   | <expr-stmt>
-<let-stmt>       ::= "let" IDENT (("," IDENT)* | "=" <expr>) ";"
+<let-stmt>       ::= "let" IDENT ("," IDENT)* ";"
+                  | "let" IDENT "=" <expr> ";"
 <assign-stmt>    ::= IDENT "=" <expr> ";"
 <if-stmt>        ::= "if" "(" <expr> ")" <block> ("else" <block>)?
 <loop-stmt>      ::= "loop" <block>

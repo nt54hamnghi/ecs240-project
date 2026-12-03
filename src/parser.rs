@@ -187,38 +187,48 @@ impl<'src> Parser<'src> {
 
     // Parse variable declarations
     pub fn let_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        //         let let_token = self.lexer.next().unwrap()?;
-        //         assert_eq!(let_token.kind, TokenKind::Let);
-        //         let line = let_token.line;
-        //
-        //         let mut names = vec![self.identifier(line)?];
-        //         while self.check(TokenKind::Comma)? {
-        //             let _ = self.lexer.next();
-        //             names.push(self.identifier(line)?);
-        //         }
-        //
-        //         let init = if self.check(TokenKind::Equal)? {
-        //             let _ = self.lexer.next();
-        //             Some(self.expr()?)
-        //         } else {
-        //             None
-        //         };
-        //
-        //         self.consume(TokenKind::Semicolon, line)?;
-        //         Ok(Stmt::new_let(names, init))
-        todo!()
+        self.expect(TokenKind::Let)?;
+        let name = self.name()?;
+
+        if self.consume_kind(TokenKind::Semicolon)?.is_some() {
+            // let x;
+            Ok(Stmt::new_let(vec![name], None))
+        } else if self.consume_kind(TokenKind::Equal)?.is_some() {
+            // let x = <expr>;
+            let value = self.expr()?;
+            self.expect(TokenKind::Semicolon)?;
+            Ok(Stmt::new_let(vec![name], Some(value)))
+        } else if self.consume_kind(TokenKind::Comma)?.is_some() {
+            // let x, y, z;
+            let mut names = vec![name, self.name()?];
+            while self.consume_kind(TokenKind::Comma)?.is_some() {
+                names.push(self.name()?);
+            }
+            self.expect(TokenKind::Semicolon)?;
+            Ok(Stmt::new_let(names, None))
+        } else {
+            let error = Error::syntax("expected ';', '=', or ',' after the variable name")
+                .at_line(self.line());
+            Err(error.into())
+        }
     }
 
     // Parse variable assignments
     pub fn assign_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        let name_token = self
-            .consume_kind(TokenKind::Ident)?
-            .ok_or(Error::UnexpectedEOF.at_line(self.line()))?;
+        let name = self.name()?;
         self.expect(TokenKind::Equal)?;
         let value = self.expr()?;
         self.expect(TokenKind::Semicolon)?;
 
-        Ok(Stmt::new_assign(name_token.lexeme.to_owned(), value))
+        Ok(Stmt::new_assign(name, value))
+    }
+
+    fn name(&mut self) -> color_eyre::Result<String> {
+        let token = self
+            .consume_kind(TokenKind::Ident)?
+            .ok_or(Error::UnexpectedEOF.at_line(self.line()))?;
+
+        Ok(token.lexeme.to_owned())
     }
 
     // Parse If-else statements
@@ -376,20 +386,37 @@ impl<'src> Parser<'src> {
 
     /// Consumes and returns the next token only if it satisfies `pred`.
     ///
-    /// Returns `None` if the predicate fails or the stream is exhausted.
+    /// # Return
+    /// - `Ok(Some(token))` if the predicate matches. The token is consumed.
+    /// - `Ok(None)` if the predicate fails. The token stays in place.
+    /// - `Err` if the lexer reports an error, yields an EOF token, or is
+    ///   exhausted.
     fn consume_if(
         &mut self,
         pred: impl FnOnce(&Token<'src>) -> bool,
     ) -> color_eyre::Result<Option<Token<'src>>> {
-        if !self.check_if(pred)? {
-            return Ok(None);
+        match self.peek().transpose()? {
+            Some(Token {
+                kind: TokenKind::EOF,
+                ..
+            })
+            | None => Err(Error::UnexpectedEOF.at_line(self.line()).into()),
+            Some(token) => {
+                if !pred(&token) {
+                    return Ok(None);
+                }
+                Ok(self.lexer.next().transpose()?)
+            }
         }
-        Ok(self.lexer.next().transpose()?)
     }
 
     /// Consumes and returns the next token only if it has the given kind.
     ///
-    /// Returns `None` if the kind differs or the stream is exhausted.
+    /// # Return
+    /// - `Ok(Some(token))` if the kind matches. The token is consumed.
+    /// - `Ok(None)` if the predicate fails. The token stays in place.
+    /// - `Err` if the lexer reports an error, yields an EOF token, or is
+    ///   exhausted.
     fn consume_kind(&mut self, kind: TokenKind) -> color_eyre::Result<Option<Token<'src>>> {
         self.consume_if(|token| token.kind == kind)
     }
@@ -412,29 +439,6 @@ impl<'src> Parser<'src> {
             }
         };
         Err(error.at_line(self.line()).into())
-    }
-
-    fn identifier(&mut self, line: usize) -> color_eyre::Result<String> {
-        //         let token = self
-        //             .lexer
-        //             .next()
-        //             .ok_or_else(|| Error::UnexpectedEOF.at_line(line))??;
-        //
-        //         if token.kind == TokenKind::EOF {
-        //             return Err(Error::UnexpectedEOF.at_line(line).into());
-        //         }
-        //
-        //         if token.kind != TokenKind::Ident {
-        //             let err = Error::UnexpectedToken {
-        //                 want: TokenKind::Ident,
-        //                 actual: token.kind,
-        //             }
-        //             .at_line(line);
-        //             return Err(err.into());
-        //         }
-        //         Ok(token.lexeme.to_owned())
-
-        todo!()
     }
 }
 
@@ -507,7 +511,7 @@ mod tests {
     #[case::grouped_true("(true)", Expr::Boolean(true))]
     #[case::grouped_false("(false)", Expr::Boolean(false))]
     #[case::grouped_ident("(item)", Expr::Ident("item".to_owned()))]
-    fn parses_primary_expression(#[case] source: &str, #[case] expected: Expr) {
+    fn parses_primary_expr(#[case] source: &str, #[case] expected: Expr) {
         let mut parser = Parser::new(source);
 
         assert_eq!(parser.expr().unwrap(), expected);
@@ -516,7 +520,7 @@ mod tests {
     #[rstest]
     #[case::negation("-a", Op::Neg)]
     #[case::logical_not("!a", Op::Not)]
-    fn parses_unary_expression(#[case] source: &str, #[case] op: Op) {
+    fn parses_unary_expr(#[case] source: &str, #[case] op: Op) {
         let mut parser = Parser::new(source);
         let expected = Expr::new_unary(op, Expr::Ident("a".to_owned()));
 
@@ -536,7 +540,7 @@ mod tests {
     #[case::less_equal("a <= b", Op::Le)]
     #[case::and("a & b", Op::And)]
     #[case::or("a | b", Op::Or)]
-    fn parses_binary_expression(#[case] source: &str, #[case] op: Op) {
+    fn parses_binary_expr(#[case] source: &str, #[case] op: Op) {
         let mut parser = Parser::new(source);
         let expected =
             Expr::new_binary(Expr::Ident("a".to_owned()), op, Expr::Ident("b".to_owned()));
@@ -557,7 +561,7 @@ mod tests {
     #[case::less_equal("a <= b <= c", Op::Le)]
     #[case::and("a & b & c", Op::And)]
     #[case::or("a | b | c", Op::Or)]
-    fn parses_binary_operators_as_left_associative(#[case] source: &str, #[case] op: Op) {
+    fn parses_binary_op_as_left_associative(#[case] source: &str, #[case] op: Op) {
         let mut parser = Parser::new(source);
         let expected = Expr::new_binary(
             Expr::new_binary(Expr::Ident("a".to_owned()), op, Expr::Ident("b".to_owned())),
@@ -574,7 +578,7 @@ mod tests {
     #[case::comparison_over_equality("a == b < c", Op::Eq, Op::Lt)]
     #[case::addition_over_comparison("a < b + c", Op::Lt, Op::Add)]
     #[case::multiplication_over_addition("a + b * c", Op::Add, Op::Mul)]
-    fn parses_binary_operator_precedence(
+    fn parses_binary_op_precedence(
         #[case] source: &str,
         #[case] outer_op: Op,
         #[case] inner_op: Op,
@@ -594,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_composed_expression_with_grouping() {
+    fn parses_composed_expr_with_grouping() {
         let mut parser = Parser::new("-a * (b + c) / d");
         let negated = Expr::new_unary(Op::Neg, Expr::Ident("a".to_owned()));
         let sum = Expr::new_binary(
@@ -707,7 +711,7 @@ mod tests {
 
     #[rstest]
     #[case::empty_blocks("if (ready) {} else {}", vec![], vec![])]
-    fn parses_if_statement_with_else(
+    fn parses_if_stmt_with_else(
         #[case] source: &str,
         #[case] then_block: Block,
         #[case] else_block: Block,
@@ -722,7 +726,7 @@ mod tests {
 
     #[rstest]
     #[case::empty_block("if (ready) {}", vec![])]
-    fn parses_if_statement_without_else(#[case] source: &str, #[case] then_block: Block) {
+    fn parses_if_stmt_without_else(#[case] source: &str, #[case] then_block: Block) {
         let mut parser = Parser::new(source);
         let ident = Expr::Ident("ready".to_owned());
         let expected = Stmt::new_if(ident, then_block, None);
@@ -736,7 +740,7 @@ mod tests {
     #[case::missing_closing_paren("if (ready {}", "expected RightParen, found LeftBrace")]
     #[case::missing_then_block("if (ready)", "expected LeftBrace, found EOF")]
     #[case::missing_else_block("if (ready) {} else", "expected LeftBrace, found EOF")]
-    fn reports_malformed_if_statement(#[case] source: &str, #[case] message: &str) {
+    fn reports_malformed_if_stmt(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.if_stmt().unwrap_err();
 
@@ -774,7 +778,7 @@ mod tests {
     #[case::closing_brace("junk }", TokenKind::RightBrace, 0)]
     #[case::end_of_input("junk", TokenKind::EOF, 0)]
     #[case::lexer_error("@ ; let", TokenKind::Let, 1)]
-    fn synchronizes_after_statement_error(
+    fn synchronizes_after_stmt_error(
         #[case] source: &str,
         #[case] next: TokenKind,
         #[case] error_count: usize,
@@ -786,48 +790,8 @@ mod tests {
         assert!(parser.check_kind(next).unwrap());
     }
 
-    //     #[test]
-    //     fn parses_let_with_one_name_and_no_value() {
-    //         let mut parser = Parser::new("let x;");
-    //         let expected = Stmt::new_let(vec!["x".to_owned()], None);
-    //         assert_eq!(parser.let_stmt().unwrap(), expected);
-    //     }
-    //
-    //     #[test]
-    //     fn parses_let_with_value() {
-    //         let mut parser = Parser::new("let x = 1 + 2;");
-    //         let expected = Stmt::new_let(
-    //             vec!["x".to_owned()],
-    //             Some(Expr::new_binary(
-    //                 Expr::Integer(1),
-    //                 Op::Add,
-    //                 Expr::Integer(2),
-    //             )),
-    //         );
-    //         assert_eq!(parser.let_stmt().unwrap(), expected);
-    //     }
-    //
-    //     #[test]
-    //     fn parses_let_with_multiple_names() {
-    //         let mut parser = Parser::new("let a, b, c = true;");
-    //         let expected = Stmt::new_let(
-    //             vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
-    //             Some(Expr::Boolean(true)),
-    //         );
-    //         assert_eq!(parser.let_stmt().unwrap(), expected);
-    //     }
-    //
-    //     #[rstest]
-    //     #[case::missing_name("let = 1;")]
-    //     #[case::missing_name_after_comma("let a, = 1;")]
-    //     #[case::missing_semicolon("let a = 1")]
-    //     fn reports_invalid_let(#[case] source: &str) {
-    //         let mut parser = Parser::new(source);
-    //         assert!(parser.let_stmt().is_err());
-    //     }
-
     #[test]
-    fn parses_assignment() {
+    fn parses_assign() {
         let mut parser = Parser::new("x = x * 2;");
         let expected = Stmt::new_assign(
             "x".to_owned(),
@@ -841,7 +805,7 @@ mod tests {
     #[rstest]
     #[case::missing_equal("x 1;", "expected Equal, found Integer")]
     #[case::missing_semicolon("x = 1", "expected Semicolon, found EOF")]
-    fn reports_invalid_assignment(#[case] source: &str, #[case] message: &str) {
+    fn reports_invalid_assign(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.assign_stmt().unwrap_err();
 
@@ -849,5 +813,38 @@ mod tests {
             error.to_string(),
             format!("[line 1] SyntaxError: {message}")
         );
+    }
+
+    #[rstest]
+    #[case::one_name("let x;", Stmt::new_let(vec!["x".to_owned()], None))]
+    #[case::with_initializer(
+        "let x = 1;",
+        Stmt::new_let(
+            vec!["x".to_owned()],
+            Some(Expr::Integer(1)),
+        ),
+    )]
+    #[case::multiple_names(
+        "let a, b, c;",
+        Stmt::new_let(vec!["a".to_owned(), "b".to_owned(), "c".to_owned()], None),
+    )]
+    fn parses_let_stmt(#[case] source: &str, #[case] expected: Stmt) {
+        let mut parser = Parser::new(source);
+
+        assert_eq!(parser.let_stmt().unwrap(), expected);
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_name("let = 1;")]
+    #[case::missing_name_after_comma("let a, ;")]
+    #[case::missing_semicolon_after_initializer("let a = 1")]
+    #[case::missing_semicolon_after_name_list("let a, b")]
+    #[case::initializer_after_multiple_names("let a, b = 1;")]
+    #[case::unexpected_token_after_name("let a 1;")]
+    fn reports_invalid_let_stmt(#[case] source: &str) {
+        let mut parser = Parser::new(source);
+
+        assert!(parser.let_stmt().is_err());
     }
 }
