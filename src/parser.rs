@@ -264,7 +264,10 @@ impl<'src> Parser<'src> {
 
     // <loop-stmt> ::= "loop" <block-stmt>
     pub fn loop_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        self.expect(TokenKind::Loop)?;
+        let body = self.block_stmt()?;
+
+        Ok(Stmt::new_loop(body))
     }
 
     // <break-stmt> ::= "break" ";"
@@ -883,6 +886,27 @@ mod tests {
         let mut parser = Parser::new(source);
 
         assert!(parser.let_stmt().is_err());
+    }
+
+    #[test]
+    fn parses_loop_stmt() {
+        let mut parser = Parser::new("loop {} let x;");
+
+        assert_eq!(parser.loop_stmt().unwrap(), Stmt::new_loop(vec![]));
+        assert!(parser.check_kind(TokenKind::Let).unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_opening_brace("loop }", "expected '{', found '}'")]
+    #[case::missing_closing_brace("loop {", "expected '}', found end of input")]
+    fn reports_malformed_loop_stmt(#[case] source: &str, #[case] message: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.loop_stmt().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("[line 1] SyntaxError: {message}")
+        );
     }
 
     #[test]
