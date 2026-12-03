@@ -261,12 +261,25 @@ impl<'src> Parser<'src> {
 
     // Parse break statement
     pub fn break_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        self.expect(TokenKind::Break)?;
+        self.expect(TokenKind::Semicolon)?;
+
+        Ok(Stmt::Break)
     }
 
     // Parse return statement
     pub fn return_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        self.expect(TokenKind::Return)?;
+        let value = if self
+            .check_if(|token| !matches!(token.kind, TokenKind::Semicolon | TokenKind::EOF))?
+        {
+            Some(self.expr()?)
+        } else {
+            None
+        };
+        self.expect(TokenKind::Semicolon)?;
+
+        Ok(Stmt::new_return(value))
     }
 
     // Parse a function declaration
@@ -848,5 +861,47 @@ mod tests {
         let mut parser = Parser::new(source);
 
         assert!(parser.let_stmt().is_err());
+    }
+
+    #[test]
+    fn parses_break_stmt() {
+        let mut parser = Parser::new("break;");
+
+        assert_eq!(parser.break_stmt().unwrap(), Stmt::Break);
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[test]
+    fn reports_missing_break_semicolon() {
+        let mut parser = Parser::new("break");
+        let error = parser.break_stmt().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "[line 1] SyntaxError: expected ';', found end of input"
+        );
+    }
+
+    #[rstest]
+    #[case::without_value("return;", Stmt::new_return(None))]
+    #[case::with_value("return 42;", Stmt::new_return(Some(Expr::Integer(42))))]
+    fn parses_return_stmt(#[case] source: &str, #[case] expected: Stmt) {
+        let mut parser = Parser::new(source);
+
+        assert_eq!(parser.return_stmt().unwrap(), expected);
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::without_value("return")]
+    #[case::with_value("return 42")]
+    fn reports_missing_return_semicolon(#[case] source: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.return_stmt().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "[line 1] SyntaxError: expected ';', found end of input"
+        );
     }
 }
