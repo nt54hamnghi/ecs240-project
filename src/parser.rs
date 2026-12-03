@@ -190,7 +190,21 @@ impl<'src> Parser<'src> {
     //               | <loop-stmt> | <break-stmt> | <return-stmt>
     //               | <expr-stmt>
     pub fn item_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        if self.check_kind(TokenKind::Let)? {
+            self.let_stmt()
+        } else if self.check_kind(TokenKind::If)? {
+            self.if_stmt()
+        } else if self.check_kind(TokenKind::Loop)? {
+            self.loop_stmt()
+        } else if self.check_kind(TokenKind::Break)? {
+            self.break_stmt()
+        } else if self.check_kind(TokenKind::Return)? {
+            self.return_stmt()
+        } else if self.check_kind(TokenKind::Ident)? {
+            self.assign_stmt()
+        } else {
+            self.expr_stmt()
+        }
     }
 
     // <expr-stmt> ::= <expr> ";"
@@ -319,12 +333,13 @@ impl<'src> Parser<'src> {
     // <unary>      ::= ("!" | "-") <unary> | <primary>
     // <primary>    ::= INT | BOOL | IDENT | "(" <expr> ")" | <call-expr>
     fn expr_bp(&mut self, min_bp: usize) -> color_eyre::Result<Expr> {
-        // `unwrap` is OK here as the lexer always yields an EOF token before returning `None`.
-        // Reaching `None` here indicates a bug in the parser, which should stop at EOF.
-        let token = self.lexer.next().unwrap()?;
+        let token = self
+            .lexer
+            .next()
+            .transpose()?
+            .ok_or_else(|| self.eof_error())?;
 
         let mut lhs = match token.kind {
-            TokenKind::EOF => todo!(),
             TokenKind::Integer => self.integer(token),
             TokenKind::True | TokenKind::False => self.boolean(token),
             TokenKind::Ident => self.ident(token),
@@ -336,7 +351,13 @@ impl<'src> Parser<'src> {
                 let expr = self.expr_bp(rbp.unwrap())?;
                 Expr::new_unary(op, expr)
             }
-            _ => unreachable!("invalid expression token '{}'", token.lexeme),
+            kind => {
+                return Err(Error::Syntax {
+                    message: format!("expected an expression, found {kind}"),
+                }
+                .at_line(token.line)
+                .into());
+            }
         };
 
         loop {
@@ -665,6 +686,21 @@ mod tests {
     }
 
     #[rstest]
+    #[case::invalid_start("=", 1, "'='")]
+    #[case::invalid_right_operand("1 +\n)", 2, "')'")]
+    #[case::missing_unary_operand("!", 1, "end of input")]
+    #[case::empty_input("", 1, "end of input")]
+    fn reports_invalid_expr(#[case] source: &str, #[case] line: usize, #[case] found: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.expr().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("[line {line}] SyntaxError: expected an expression, found {found}")
+        );
+    }
+
+    #[rstest]
     #[case::pred_pass("foo", true)]
     #[case::pred_fail("bar", false)]
     fn check_if_leaves_the_next_token_in_place(#[case] lexeme: &str, #[case] expected: bool) {
@@ -751,6 +787,14 @@ mod tests {
 
     #[rstest]
     #[case::empty_blocks("if (ready) {} else {}", vec![], vec![])]
+    #[case::non_empty_else(
+        "if (ready) {} else { let x = 1; let y, z; }",
+        vec![],
+        vec![
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
+            Stmt::new_let(vec!["y".to_owned(), "z".to_owned()], None),
+        ],
+    )]
     fn parses_if_stmt_with_else(
         #[case] source: &str,
         #[case] then_block: Block,
@@ -766,6 +810,13 @@ mod tests {
 
     #[rstest]
     #[case::empty_block("if (ready) {}", vec![])]
+    #[case::non_empty_block(
+        "if (ready) { let x = 1; let y, z; }",
+        vec![
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
+            Stmt::new_let(vec!["y".to_owned(), "z".to_owned()], None),
+        ],
+    )]
     fn parses_if_stmt_without_else(#[case] source: &str, #[case] then_block: Block) {
         let mut parser = Parser::new(source);
         let ident = Expr::Ident("ready".to_owned());
@@ -792,6 +843,14 @@ mod tests {
 
     #[rstest]
     #[case::empty("{}", vec![], TokenKind::EOF)]
+    #[case::non_empty(
+        "{ let x = 1; return x; } let y;",
+        vec![
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
+            Stmt::new_return(Some(Expr::Ident("x".to_owned()))),
+        ],
+        TokenKind::Let,
+    )]
     fn parses_block(#[case] source: &str, #[case] expected: Block, #[case] next: TokenKind) {
         let mut parser = Parser::new(source);
 
@@ -802,6 +861,9 @@ mod tests {
     #[rstest]
     #[case::missing_opening_brace("}", "expected '{', found '}'")]
     #[case::missing_closing_brace("{", "expected '}', found end of input")]
+    #[case::invalid_statement_start("{ ; }", "expected an expression, found ';'")]
+    #[case::missing_operand("{ 1 + ; }", "expected an expression, found ';'")]
+    #[case::missing_operand_at_eof("{ 1 +", "expected an expression, found end of input")]
     fn reports_malformed_block(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.block_stmt().unwrap_err();
@@ -888,11 +950,20 @@ mod tests {
         assert!(parser.let_stmt().is_err());
     }
 
-    #[test]
-    fn parses_loop_stmt() {
-        let mut parser = Parser::new("loop {} let x;");
+    #[rstest]
+    #[case::empty_body("loop {} let x;", vec![])]
+    #[case::non_empty_body(
+        "loop { let x = 1; let y, z; break; } let x;",
+        vec![
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
+            Stmt::new_let(vec!["y".to_owned(), "z".to_owned()], None),
+            Stmt::Break,
+        ],
+    )]
+    fn parses_loop_stmt(#[case] source: &str, #[case] body: Block) {
+        let mut parser = Parser::new(source);
 
-        assert_eq!(parser.loop_stmt().unwrap(), Stmt::new_loop(vec![]));
+        assert_eq!(parser.loop_stmt().unwrap(), Stmt::new_loop(body));
         assert!(parser.check_kind(TokenKind::Let).unwrap());
     }
 
