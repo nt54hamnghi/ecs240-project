@@ -1,6 +1,7 @@
 use crate::ast::expr::Expr;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum Stmt {
     Let(LetStmt),
     Assign(AssignStmt),
@@ -48,7 +49,8 @@ impl Stmt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct LetStmt {
     pub names: Vec<String>,
     pub init: Option<Expr>,
@@ -60,7 +62,8 @@ impl From<LetStmt> for Stmt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct AssignStmt {
     pub name: String,
     pub value: Expr,
@@ -72,7 +75,8 @@ impl From<AssignStmt> for Stmt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct ExprStmt {
     pub expr: Expr,
 }
@@ -83,7 +87,8 @@ impl From<ExprStmt> for Stmt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct IfStmt {
     pub cond: Expr,
     pub then_block: Block,
@@ -96,7 +101,8 @@ impl From<IfStmt> for Stmt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct LoopStmt {
     pub body: Block,
 }
@@ -107,7 +113,8 @@ impl From<LoopStmt> for Stmt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct ReturnStmt {
     pub value: Option<Expr>,
 }
@@ -118,7 +125,8 @@ impl From<ReturnStmt> for Stmt {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct FunStmt {
     pub name: String,
     pub params: Vec<String>,

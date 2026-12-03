@@ -100,6 +100,12 @@ impl<'src> Parser<'src> {
         (prog, errors)
     }
 
+    /// Recovers after a statement parsing error.
+    ///
+    /// This method skips tokens until it encounters a statement boundary,
+    /// allowing the parser to resume with the next statement and keep
+    /// parsing valid statements and report additional errors in the
+    /// same pass.
     fn synchronize(&mut self) -> Vec<Report> {
         let mut errors = Vec::new();
         loop {
@@ -309,9 +315,8 @@ impl<'src> Parser<'src> {
     /// Returns the next token without advancing the underlying lexer.
     fn peek(&self) -> Option<Result<Token<'src>, Located<lexer::Error>>> {
         // This simulates peeking by cloning the lexer and advancing the clone.
-        // This approach preserves direct access to the underlying [`Lexer`],
-        // which would otherwise be inaccessible if ownership were transferred
-        // to a [`Peekable`] wrapper.
+        // This apreserves access to the underlying [`Lexer`], which would otherwise
+        // be inaccessible if ownership were transferred to a [`Peekable`] wrapper.
         //
         // The drawback of this is we lose the benefit of caching and have to
         // clone the lexer on every peek. However, the [`Lexer`] only holds
@@ -649,5 +654,86 @@ mod tests {
 
         let result = parser.expect_kind(kind).map_err(|e| e.to_string());
         assert_eq!(result, expected);
+    }
+
+    #[rstest]
+    #[case::empty_blocks("if (ready) {} else {}", vec![], vec![])]
+    fn parses_if_statement_with_else(
+        #[case] source: &str,
+        #[case] then_block: Block,
+        #[case] else_block: Block,
+    ) {
+        let mut parser = Parser::new(source);
+        let ident = Expr::Ident("ready".to_owned());
+        let expected = Stmt::new_if(ident, then_block, Some(else_block));
+
+        assert_eq!(parser.if_stmt().unwrap(), expected);
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::empty_block("if (ready) {}", vec![])]
+    fn parses_if_statement_without_else(#[case] source: &str, #[case] then_block: Block) {
+        let mut parser = Parser::new(source);
+        let ident = Expr::Ident("ready".to_owned());
+        let expected = Stmt::new_if(ident, then_block, None);
+
+        assert_eq!(parser.if_stmt().unwrap(), expected);
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_opening_paren("if ready) {}", "expected LeftParen, found Ident")]
+    #[case::missing_closing_paren("if (ready {}", "expected RightParen, found LeftBrace")]
+    #[case::missing_then_block("if (ready)", "expected LeftBrace, found EOF")]
+    #[case::missing_else_block("if (ready) {} else", "expected LeftBrace, found EOF")]
+    fn reports_malformed_if_statement(#[case] source: &str, #[case] message: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.if_stmt().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("[line 1] SyntaxError: {message}")
+        );
+    }
+
+    #[rstest]
+    #[case::empty("{}", vec![], TokenKind::EOF)]
+    fn parses_block(#[case] source: &str, #[case] expected: Block, #[case] next: TokenKind) {
+        let mut parser = Parser::new(source);
+
+        assert_eq!(parser.block_stmt().unwrap(), expected);
+        assert!(parser.check_kind(next).unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_opening_brace("}", "expected LeftBrace, found RightBrace")]
+    #[case::missing_closing_brace("{", "expected RightBrace, found EOF")]
+    fn reports_malformed_block(#[case] source: &str, #[case] message: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.block_stmt().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("[line 1] SyntaxError: {message}")
+        );
+    }
+
+    #[rstest]
+    #[case::semicolon("junk ; 42 let", TokenKind::Integer, 0)]
+    #[case::statement_start("junk let", TokenKind::Let, 0)]
+    #[case::closing_brace("junk }", TokenKind::RightBrace, 0)]
+    #[case::end_of_input("junk", TokenKind::EOF, 0)]
+    #[case::lexer_error("@ ; let", TokenKind::Let, 1)]
+    fn synchronizes_after_statement_error(
+        #[case] source: &str,
+        #[case] next: TokenKind,
+        #[case] error_count: usize,
+    ) {
+        let mut parser = Parser::new(source);
+        let errors = parser.synchronize();
+
+        assert_eq!(errors.len(), error_count);
+        assert!(parser.check_kind(next).unwrap());
     }
 }

@@ -1,4 +1,5 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum Op {
     // Integer arithmetic operators
     Add,
@@ -21,7 +22,8 @@ pub enum Op {
     Or,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum Expr {
     Integer(i64),
     Boolean(bool),
@@ -64,7 +66,8 @@ impl From<bool> for Expr {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct UnaryExpr {
     pub op: Op,
     pub operand: Box<Expr>,
@@ -76,7 +79,8 @@ impl From<UnaryExpr> for Expr {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct BinaryExpr {
     pub left: Box<Expr>,
     pub op: Op,
@@ -89,7 +93,8 @@ impl From<BinaryExpr> for Expr {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct CallExpr {
     pub callee: String,
     pub args: Vec<Expr>,
