@@ -190,20 +190,14 @@ impl<'src> Parser<'src> {
     //               | <loop-stmt> | <break-stmt> | <return-stmt>
     //               | <expr-stmt>
     pub fn item_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        if self.check_kind(TokenKind::Let)? {
-            self.let_stmt()
-        } else if self.check_kind(TokenKind::If)? {
-            self.if_stmt()
-        } else if self.check_kind(TokenKind::Loop)? {
-            self.loop_stmt()
-        } else if self.check_kind(TokenKind::Break)? {
-            self.break_stmt()
-        } else if self.check_kind(TokenKind::Return)? {
-            self.return_stmt()
-        } else if self.check_kind(TokenKind::Ident)? {
-            self.assign_stmt()
-        } else {
-            self.expr_stmt()
+        match self.peek().transpose()?.map(|token| token.kind) {
+            Some(TokenKind::Let) => self.let_stmt(),
+            Some(TokenKind::If) => self.if_stmt(),
+            Some(TokenKind::Loop) => self.loop_stmt(),
+            Some(TokenKind::Break) => self.break_stmt(),
+            Some(TokenKind::Return) => self.return_stmt(),
+            Some(TokenKind::Ident) => self.assign_stmt(),
+            _ => self.expr_stmt(),
         }
     }
 
@@ -244,13 +238,19 @@ impl<'src> Parser<'src> {
     }
 
     // <assign-stmt> ::= IDENT "=" <expr> ";"
+    // Also handles <expr-stmt> when it starts with IDENT.
     pub fn assign_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        let name = self.name()?;
-        self.expect(TokenKind::Equal)?;
-        let value = self.expr()?;
+        let stmt = match self.expr()? {
+            Expr::Ident(name) if self.check_kind(TokenKind::Equal)? => {
+                self.expect(TokenKind::Equal)?;
+                let value = self.expr()?;
+                Stmt::new_assign(name, value)
+            }
+            expr => Stmt::new_expr(expr),
+        };
         self.expect(TokenKind::Semicolon)?;
 
-        Ok(Stmt::new_assign(name, value))
+        Ok(stmt)
     }
 
     // IDENT
@@ -892,24 +892,45 @@ mod tests {
         assert!(parser.check_kind(next).unwrap());
     }
 
-    #[test]
-    fn parses_assign() {
-        let mut parser = Parser::new("x = x * 2;");
-        let expected = Stmt::new_assign(
+    #[rstest]
+    #[case::assignment(
+        "x = x * 2;",
+        Stmt::new_assign(
             "x".to_owned(),
             Expr::new_binary(Expr::Ident("x".to_owned()), Op::Mul, Expr::Integer(2)),
-        );
+        ),
+    )]
+    #[case::identifier("x;", Stmt::new_expr(Expr::Ident("x".to_owned())))]
+    #[case::addition(
+        "x + 1;",
+        Stmt::new_expr(Expr::new_binary(
+            Expr::Ident("x".to_owned()),
+            Op::Add,
+            Expr::Integer(1),
+        )),
+    )]
+    #[case::equality(
+        "x == 1;",
+        Stmt::new_expr(Expr::new_binary(
+            Expr::Ident("x".to_owned()),
+            Op::Eq,
+            Expr::Integer(1),
+        )),
+    )]
+    fn parses_identifier_led_item_stmt(#[case] source: &str, #[case] expected: Stmt) {
+        let mut parser = Parser::new(source);
 
-        assert_eq!(parser.assign_stmt().unwrap(), expected);
+        assert_eq!(parser.item_stmt().unwrap(), expected);
         assert!(parser.check_end().unwrap());
     }
 
     #[rstest]
-    #[case::missing_equal("x 1;", "expected '=', found integer")]
+    #[case::unexpected_integer("x 1;", "expected ';', found integer")]
     #[case::missing_semicolon("x = 1", "expected ';', found end of input")]
-    fn reports_invalid_assign(#[case] source: &str, #[case] message: &str) {
+    #[case::invalid_assignment_target("x + 1 = 2;", "expected ';', found '='")]
+    fn reports_invalid_identifier_led_item_stmt(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
-        let error = parser.assign_stmt().unwrap_err();
+        let error = parser.item_stmt().unwrap_err();
 
         assert_eq!(
             error.to_string(),
