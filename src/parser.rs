@@ -439,6 +439,20 @@ impl<'src> Parser<'src> {
         Ok(expr)
     }
 
+    // <call-expr> ::= IDENT "(" <args>? ")"
+    fn call_expr(&mut self) -> color_eyre::Result<Expr> {
+        todo!()
+    }
+
+    // <args> ::= <expr> ("," <expr>)*
+    fn args(&mut self) -> Result<Vec<Expr>> {
+        let mut args = vec![self.expr()?];
+        while self.consume_kind(TokenKind::Comma)?.is_some() {
+            args.push(self.expr()?);
+        }
+        Ok(args)
+    }
+
     fn line(&self) -> usize {
         self.lexer.line()
     }
@@ -1185,5 +1199,30 @@ mod tests {
         let mut parser = Parser::new(source);
 
         assert!(parser.params().is_err());
+    }
+
+    #[rstest]
+    #[case::one_arg("42)", vec![Expr::Integer(42)])]
+    #[case::multiple_args(
+        "1 + 2, true)",
+        vec![
+            Expr::new_binary(Expr::Integer(1), Op::Add, Expr::Integer(2)),
+            Expr::Boolean(true),
+        ],
+    )]
+    fn parses_args(#[case] source: &str, #[case] expected: Vec<Expr>) {
+        let mut parser = Parser::new(source);
+
+        assert_eq!(parser.args().unwrap(), expected);
+        assert!(parser.check_kind(TokenKind::RightParen).unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_first_arg(")")]
+    #[case::missing_arg_after_comma("1,)")]
+    fn reports_invalid_args(#[case] source: &str) {
+        let mut parser = Parser::new(source);
+
+        assert!(parser.args().is_err());
     }
 }
