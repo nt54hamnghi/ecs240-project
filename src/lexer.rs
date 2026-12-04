@@ -162,7 +162,7 @@ impl<'src> Iterator for Lexer<'src> {
             '0'..='9' => self.integer(idx),
             'a'..='z' | 'A'..='Z' | '_' => self.ident_or_keyword(idx),
             c => {
-                let error = Error::UnexpectedCharacter(c).at(self.line, c);
+                let error = Error::UnexpectedCharacter(c).on(self.line).at(c);
                 return Some(Err(error));
             }
         };
@@ -174,7 +174,6 @@ impl<'src> Iterator for Lexer<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Site;
     use rstest::rstest;
 
     #[rstest]
@@ -405,7 +404,7 @@ mod tests {
         let Error::UnexpectedCharacter(c) = error.error;
         assert_eq!(c.to_string(), source);
         assert_eq!(error.line(), 1);
-        assert_eq!(error.site(), &Site::Lexeme(source.to_owned()));
+        assert_eq!(error.site(), Some(source));
         assert_eq!(
             lexer.next().map(Result::unwrap),
             Some(Token::new("", TokenKind::EOF, 1))

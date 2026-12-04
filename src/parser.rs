@@ -62,18 +62,18 @@ impl<'src> Parser<'src> {
         Error::Syntax {
             message: message.into(),
         }
-        .at_line(self.line())
+        .on(self.line())
     }
 
     /// Creates a syntax error at the current line with the expected and actual token kinds.
     fn token_error(&self, want: TokenKind, actual: TokenKind) -> Located<Error> {
         let msg = format!("expected {want}, found {actual}");
-        Error::Syntax { message: msg }.at_line(self.line())
+        Error::Syntax { message: msg }.on(self.line())
     }
 
     /// Creates an unexpected end-of-input error at the current line.
     fn eof_error(&self) -> Located<Error> {
-        Error::UnexpectedEOF.at_line(self.line())
+        Error::UnexpectedEOF.on(self.line())
     }
 }
 
@@ -174,7 +174,7 @@ impl<'src> Parser<'src> {
             }
         };
         let ctx = format!("while parsing {} statement", token.kind);
-        res.map_err(|err| err.with_extra(ctx))
+        res.map_err(|err| err.with(ctx))
     }
 
     // <block-stmt> ::= "{" <item-stmt>* "}"
@@ -211,15 +211,15 @@ impl<'src> Parser<'src> {
             TokenKind::Return => self.return_stmt(),
             TokenKind::Ident => {
                 let ctx = mkmsg("assignment or expression".to_owned());
-                return self.assign_stmt().map_err(|err| err.with_extra(ctx));
+                return self.assign_stmt().map_err(|err| err.with(ctx));
             }
             _ => {
                 let ctx = mkmsg("expression".to_owned());
-                return self.expr_stmt().map_err(|err| err.with_extra(ctx));
+                return self.expr_stmt().map_err(|err| err.with(ctx));
             }
         };
         let ctx = mkmsg(token.kind.to_string());
-        res.map_err(|err| err.with_extra(ctx))
+        res.map_err(|err| err.with(ctx))
     }
 
     // <expr-stmt> ::= <expr> ";"
@@ -387,7 +387,7 @@ impl<'src> Parser<'src> {
                 return Err(Error::Syntax {
                     message: format!("expected an expression, found {kind}"),
                 }
-                .at_line(token.line));
+                .on(token.line));
             }
         };
 
