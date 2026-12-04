@@ -58,7 +58,7 @@ impl From<Located<lexer::Error>> for Located<Error> {
 
 impl<'src> Parser<'src> {
     /// Creates a syntax error with the given message at the current line.
-    fn syntax_error(&self, message: &'static str) -> Located<Error> {
+    fn syntax_error(&self, message: impl Into<String>) -> Located<Error> {
         Error::Syntax {
             message: message.into(),
         }
@@ -128,11 +128,7 @@ impl<'src> Parser<'src> {
     /// same pass.
     fn synchronize(&mut self) -> Vec<Located<Error>> {
         let mut errors = Vec::new();
-        loop {
-            let Some(token) = self.peek() else {
-                break;
-            };
-
+        while let Some(token) = self.peek() {
             match token {
                 Ok(token) => match token.kind {
                     TokenKind::Semicolon => {
@@ -384,10 +380,8 @@ impl<'src> Parser<'src> {
                 Expr::new_unary(op, expr)
             }
             kind => {
-                return Err(Error::Syntax {
-                    message: format!("expected an expression, found {kind}"),
-                }
-                .on(token.line));
+                let msg = format!("expected an expression, found {kind}");
+                return Err(self.syntax_error(msg));
             }
         };
 
@@ -397,19 +391,49 @@ impl<'src> Parser<'src> {
             }
             // `unwrap` is OK here because the lexer has not been exhausted.
             let token = self.peek().unwrap().unwrap();
-            let Some(Rule { op, lbp, rbp }) = token.infix_rule() else {
+
+            lhs = if let Some(rule) = token.postfix_rule() {
+                let Rule { lbp, .. } = rule;
+                match token.kind {
+                    TokenKind::LeftParen => {
+                        // consume the op token
+                        let _ = self.lexer.next();
+                        self.call_expr(lhs)?
+                    }
+                    _ => unreachable!(),
+                }
+            } else if let Some(rule) = token.infix_rule() {
+                let Rule { op, lbp, rbp } = rule;
+                if lbp.unwrap() < min_bp {
+                    break;
+                }
+                // consume the op token
+                let _ = self.lexer.next();
+                let rhs = self.expr_bp(rbp.unwrap())?;
+                Expr::new_binary(lhs, op, rhs)
+            } else {
                 break;
             };
-            if lbp.unwrap() < min_bp {
-                break;
-            }
-            // consume the op token
-            let _ = self.lexer.next();
-            let rhs = self.expr_bp(rbp.unwrap())?;
-            lhs = Expr::new_binary(lhs, op, rhs);
         }
 
         Ok(lhs)
+    }
+
+    // <call-expr> ::= IDENT "(" <args>? ")"
+    fn call_expr(&mut self, ident: Expr) -> Result<Expr> {
+        let Expr::Ident(callee) = ident else {
+            return Err(
+                self.syntax_error("expected a function name, found a non-identifier expression")
+            );
+        };
+        let args = if self.consume_kind(TokenKind::RightParen)?.is_some() {
+            vec![]
+        } else {
+            let args = self.args()?;
+            self.expect(TokenKind::RightParen)?;
+            args
+        };
+        Ok(Expr::new_call(callee, args))
     }
 
     // INT alternative of <primary>.
@@ -437,11 +461,6 @@ impl<'src> Parser<'src> {
         let expr = self.expr_bp(0)?;
         self.expect(TokenKind::RightParen)?;
         Ok(expr)
-    }
-
-    // <call-expr> ::= IDENT "(" <args>? ")"
-    fn call_expr(&mut self) -> color_eyre::Result<Expr> {
-        todo!()
     }
 
     // <args> ::= <expr> ("," <expr>)*
@@ -570,8 +589,20 @@ impl Token<'_> {
         Some(Rule {
             op,
             lbp: None,
-            // Bind tighter than every infix operator.
             rbp: Some(13),
+        })
+    }
+
+    fn postfix_rule(&self) -> Option<Rule> {
+        let op = match self.kind {
+            TokenKind::LeftParen => Op::Call,
+            _ => return None,
+        };
+
+        Some(Rule {
+            op,
+            lbp: Some(15),
+            rbp: None,
         })
     }
 
@@ -1224,5 +1255,54 @@ mod tests {
         let mut parser = Parser::new(source);
 
         assert!(parser.args().is_err());
+    }
+
+    #[rstest]
+    #[case::no_args("f()", vec![])]
+    #[case::one_arg("f(42)", vec![Expr::Integer(42)])]
+    #[case::multiple_args("f(42, true)", vec![Expr::Integer(42), Expr::Boolean(true)])]
+    #[case::nested_call(
+        "f(g(42))",
+        vec![Expr::new_call("g".to_owned(), vec![Expr::Integer(42)])],
+    )]
+    fn parses_call_expr(#[case] source: &str, #[case] args: Vec<Expr>) {
+        let mut parser = Parser::new(source);
+
+        assert_eq!(parser.expr().unwrap(), Expr::new_call("f".to_owned(), args));
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::arithmetic("-f(42) + 1", Op::Neg, Op::Add, Expr::Integer(1))]
+    #[case::boolean("!f(42) & true", Op::Not, Op::And, Expr::Boolean(true))]
+    fn call_expr_binds_tighter_than_unary_and_binary_ops(
+        #[case] source: &str,
+        #[case] unary: Op,
+        #[case] binary: Op,
+        #[case] rhs: Expr,
+    ) {
+        let mut parser = Parser::new(source);
+        let call = Expr::new_call("f".to_owned(), vec![Expr::Integer(42)]);
+        let expected = Expr::new_binary(Expr::new_unary(unary, call), binary, rhs);
+
+        assert_eq!(parser.expr().unwrap(), expected);
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::non_identifier_callee(
+        "42(1)",
+        "expected a function name, found a non-identifier expression"
+    )]
+    #[case::trailing_comma("f(42,)", "expected an expression, found ')'")]
+    #[case::missing_closing_paren("f(42;", "expected ')', found ';'")]
+    fn reports_invalid_call_expr(#[case] source: &str, #[case] message: &str) {
+        let mut parser = Parser::new(source);
+        let error = parser.expr().unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("[line 1] SyntaxError: {message}")
+        );
     }
 }

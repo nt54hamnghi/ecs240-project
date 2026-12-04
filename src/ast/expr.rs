@@ -20,6 +20,9 @@ pub enum Op {
     Not,
     And,
     Or,
+
+    // Postfix operator
+    Call,
 }
 
 #[derive(Debug, Clone)]
