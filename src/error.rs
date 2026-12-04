@@ -15,6 +15,7 @@ pub enum Site {
 pub struct Located<E: Error + KindContext> {
     #[source]
     pub error: E,
+    extra: Option<String>,
     line: usize,
     site: Site,
 }
@@ -23,6 +24,7 @@ impl<E: Error + KindContext + Clone> Clone for Located<E> {
     fn clone(&self) -> Self {
         Self {
             error: self.error.clone(),
+            extra: self.extra.clone(),
             line: self.line,
             site: self.site.clone(),
         }
@@ -38,6 +40,24 @@ impl<E: Error + KindContext> Located<E> {
         &self.site
     }
 
+    /// Sets the line and returns the updated error.
+    pub fn with_line(mut self, line: usize) -> Self {
+        self.line = line;
+        self
+    }
+
+    /// Sets the site and returns the updated error.
+    pub fn with_site(mut self, site: Site) -> Self {
+        self.site = site;
+        self
+    }
+
+    /// Sets the extra display text and returns the updated error.
+    pub fn with_extra(mut self, extra: impl Into<String>) -> Self {
+        self.extra = Some(extra.into());
+        self
+    }
+
     /// Transforms the inner error while preserving its line and site.
     pub fn map_error<F>(self, map: impl FnOnce(E) -> F) -> Located<F>
     where
@@ -45,6 +65,7 @@ impl<E: Error + KindContext> Located<E> {
     {
         Located {
             error: map(self.error),
+            extra: self.extra,
             line: self.line,
             site: self.site,
         }
@@ -53,14 +74,23 @@ impl<E: Error + KindContext> Located<E> {
 
 impl<E: Error + KindContext> Display for Located<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Located { error, line, site } = self;
+        let Located {
+            error,
+            extra,
+            line,
+            site,
+        } = self;
         let kind = error.kind();
         write!(f, "[line {line}] {kind}: {error}")?;
         match site {
             Site::Lexeme(lexeme) => write!(f, " at '{lexeme}'"),
             Site::End => f.write_str(" at end"),
             Site::None => Ok(()),
+        }?;
+        if let Some(extra) = extra {
+            write!(f, " ({extra})")?;
         }
+        Ok(())
     }
 }
 
@@ -71,6 +101,7 @@ pub trait AlphaContext: KindContext {
     {
         Located {
             error: self,
+            extra: None,
             line,
             site: Site::Lexeme(lexeme.into()),
         }
@@ -82,6 +113,7 @@ pub trait AlphaContext: KindContext {
     {
         Located {
             error: self,
+            extra: None,
             line,
             site: Site::End,
         }
@@ -93,6 +125,7 @@ pub trait AlphaContext: KindContext {
     {
         Located {
             error: self,
+            extra: None,
             line,
             site: Site::None,
         }

@@ -162,20 +162,19 @@ impl<'src> Parser<'src> {
 
     // <stmt> ::= <let-stmt> | <func-stmt>
     fn stmt(&mut self) -> Result<Stmt> {
-        if self.check_kind(TokenKind::Fun)? {
-            self.fun_stmt()
-        } else if self.check_kind(TokenKind::Let)? {
-            self.let_stmt()
-        } else {
-            let error = match self.lexer.next().transpose()? {
-                None => self.eof_error(),
-                Some(t) => Error::Syntax {
-                    message: "only 'let' or 'fun' are allowed as top-level items".to_owned(),
-                }
-                .at(t.line, t.lexeme),
-            };
-            Err(error)
-        }
+        let Some(token) = self.peek().transpose()? else {
+            return Err(self.eof_error());
+        };
+        let res = match token.kind {
+            TokenKind::Fun => self.fun_stmt(),
+            TokenKind::Let => self.let_stmt(),
+            _ => {
+                self.lexer.next();
+                return Err(self.syntax_error("only 'let' or 'fun' are allowed as top-level items"));
+            }
+        };
+        let ctx = format!("while parsing {} statement", token.kind);
+        res.map_err(|err| err.with_extra(ctx))
     }
 
     // <block-stmt> ::= "{" <item-stmt>* "}"
@@ -200,15 +199,27 @@ impl<'src> Parser<'src> {
     //               | <loop-stmt> | <break-stmt> | <return-stmt>
     //               | <expr-stmt>
     pub fn item_stmt(&mut self) -> Result<Stmt> {
-        match self.peek().transpose()?.map(|token| token.kind) {
-            Some(TokenKind::Let) => self.let_stmt(),
-            Some(TokenKind::If) => self.if_stmt(),
-            Some(TokenKind::Loop) => self.loop_stmt(),
-            Some(TokenKind::Break) => self.break_stmt(),
-            Some(TokenKind::Return) => self.return_stmt(),
-            Some(TokenKind::Ident) => self.assign_stmt(),
-            _ => self.expr_stmt(),
-        }
+        let Some(token) = self.peek().transpose()? else {
+            return Err(self.eof_error());
+        };
+        let mkmsg = |ctx| format!("while parsing {} statement", ctx);
+        let res = match token.kind {
+            TokenKind::Let => self.let_stmt(),
+            TokenKind::If => self.if_stmt(),
+            TokenKind::Loop => self.loop_stmt(),
+            TokenKind::Break => self.break_stmt(),
+            TokenKind::Return => self.return_stmt(),
+            TokenKind::Ident => {
+                let ctx = mkmsg("assignment or expression".to_owned());
+                return self.assign_stmt().map_err(|err| err.with_extra(ctx));
+            }
+            _ => {
+                let ctx = mkmsg("expression".to_owned());
+                return self.expr_stmt().map_err(|err| err.with_extra(ctx));
+            }
+        };
+        let ctx = mkmsg(token.kind.to_string());
+        res.map_err(|err| err.with_extra(ctx))
     }
 
     // <expr-stmt> ::= <expr> ";"
@@ -251,8 +262,7 @@ impl<'src> Parser<'src> {
     // Also handles <expr-stmt> when it starts with IDENT.
     pub fn assign_stmt(&mut self) -> Result<Stmt> {
         let stmt = match self.expr()? {
-            Expr::Ident(name) if self.check_kind(TokenKind::Equal)? => {
-                self.expect(TokenKind::Equal)?;
+            Expr::Ident(name) if self.consume_kind(TokenKind::Equal)?.is_some() => {
                 let value = self.expr()?;
                 Stmt::new_assign(name, value)
             }
@@ -885,9 +895,18 @@ mod tests {
     #[rstest]
     #[case::missing_opening_brace("}", "expected '{', found '}'")]
     #[case::missing_closing_brace("{", "expected '}', found end of input")]
-    #[case::invalid_statement_start("{ ; }", "expected an expression, found ';'")]
-    #[case::missing_operand("{ 1 + ; }", "expected an expression, found ';'")]
-    #[case::missing_operand_at_eof("{ 1 +", "expected an expression, found end of input")]
+    #[case::invalid_statement_start(
+        "{ ; }",
+        "expected an expression, found ';' (while parsing expression statement)"
+    )]
+    #[case::missing_operand(
+        "{ 1 + ; }",
+        "expected an expression, found ';' (while parsing expression statement)"
+    )]
+    #[case::missing_operand_at_eof(
+        "{ 1 +",
+        "expected an expression, found end of input (while parsing expression statement)"
+    )]
     fn reports_malformed_block(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.block_stmt().unwrap_err();
@@ -949,16 +968,38 @@ mod tests {
     }
 
     #[rstest]
-    #[case::unexpected_integer("x 1;", "expected ';', found integer")]
-    #[case::missing_semicolon("x = 1", "expected ';', found end of input")]
-    #[case::invalid_assignment_target("x + 1 = 2;", "expected ';', found '='")]
-    fn reports_invalid_identifier_led_item_stmt(#[case] source: &str, #[case] message: &str) {
+    #[case::unexpected_integer(
+        "x 1;",
+        "expected ';', found integer",
+        "assignment or expression statement"
+    )]
+    #[case::missing_assignment_semicolon(
+        "x = 1",
+        "expected ';', found end of input",
+        "assignment or expression statement"
+    )]
+    #[case::invalid_assignment_target(
+        "x + 1 = 2;",
+        "expected ';', found '='",
+        "assignment or expression statement"
+    )]
+    #[case::missing_variable_name("let ;", "expected identifier, found ';'", "'let' statement")]
+    #[case::missing_if_paren("if true) {}", "expected '(', found 'true'", "'if' statement")]
+    #[case::missing_loop_body("loop }", "expected '{', found '}'", "'loop' statement")]
+    #[case::missing_break_semicolon("break }", "expected ';', found '}'", "'break' statement")]
+    #[case::missing_return_semicolon("return 1 }", "expected ';', found '}'", "'return' statement")]
+    #[case::missing_expr_semicolon("1 }", "expected ';', found '}'", "expression statement")]
+    fn reports_invalid_item_stmt(
+        #[case] source: &str,
+        #[case] message: &str,
+        #[case] context: &str,
+    ) {
         let mut parser = Parser::new(source);
         let error = parser.item_stmt().unwrap_err();
 
         assert_eq!(
             error.to_string(),
-            format!("[line 1] SyntaxError: {message}")
+            format!("[line 1] SyntaxError: {message} (while parsing {context})")
         );
     }
 
