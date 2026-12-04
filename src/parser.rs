@@ -9,9 +9,10 @@ use crate::error::{AlphaContext, KindContext, Located};
 use crate::lexer::{self, Lexer};
 use crate::token::{Token, TokenKind};
 
+type Result<T> = std::result::Result<T, Located<Error>>;
+
 pub fn parse(source: &str) -> color_eyre::Result<Vec<Stmt>> {
-    let mut parser = Parser::new(source);
-    parser.parse()
+    Parser::new(source).parse()
 }
 
 fn collect_errors(errors: Vec<Report>) -> Report {
@@ -35,6 +36,8 @@ pub enum Error {
     UnexpectedEOF,
     #[error("{message}")]
     Syntax { message: String },
+    #[error(transparent)]
+    Lexing(#[from] lexer::Error),
 }
 
 impl KindContext for Error {
@@ -42,7 +45,14 @@ impl KindContext for Error {
         match self {
             Self::UnexpectedEOF => "UnexpectedEOF",
             Self::Syntax { .. } => "SyntaxError",
+            Self::Lexing(error) => error.kind(),
         }
+    }
+}
+
+impl From<Located<lexer::Error>> for Located<Error> {
+    fn from(error: Located<lexer::Error>) -> Self {
+        error.map_error(Error::Lexing)
     }
 }
 
@@ -74,8 +84,8 @@ impl<'src> Parser<'src> {
         }
     }
 
-    pub fn parse(mut self) -> color_eyre::Result<Vec<Stmt>> {
-        let (prog, errors) = self.prog();
+    pub fn parse(self) -> color_eyre::Result<Vec<Stmt>> {
+        let (prog, errors) = self.analyze();
         if !errors.is_empty() {
             return Err(collect_errors(errors));
         }
@@ -83,11 +93,12 @@ impl<'src> Parser<'src> {
     }
 
     pub fn analyze(mut self) -> (Vec<Stmt>, Vec<Report>) {
-        self.prog()
+        let (prog, errors) = self.prog();
+        (prog, errors.into_iter().map(Report::from).collect())
     }
 
     // <prog> ::= <stmt>*
-    fn prog(&mut self) -> (Vec<Stmt>, Vec<Report>) {
+    fn prog(&mut self) -> (Vec<Stmt>, Vec<Located<Error>>) {
         let mut prog = Vec::new();
         let mut errors = Vec::new();
         loop {
@@ -115,7 +126,7 @@ impl<'src> Parser<'src> {
     /// allowing the parser to resume with the next statement and keep
     /// parsing valid statements and report additional errors in the
     /// same pass.
-    fn synchronize(&mut self) -> Vec<Report> {
+    fn synchronize(&mut self) -> Vec<Located<Error>> {
         let mut errors = Vec::new();
         loop {
             let Some(token) = self.peek() else {
@@ -141,7 +152,7 @@ impl<'src> Parser<'src> {
                     }
                 },
                 Err(err) => {
-                    errors.push(Report::from(err.clone()));
+                    errors.push(err);
                     self.lexer.next();
                 }
             }
@@ -150,26 +161,25 @@ impl<'src> Parser<'src> {
     }
 
     // <stmt> ::= <let-stmt> | <func-stmt>
-    fn stmt(&mut self) -> color_eyre::Result<Stmt> {
+    fn stmt(&mut self) -> Result<Stmt> {
         if self.check_kind(TokenKind::Fun)? {
             self.fun_stmt()
         } else if self.check_kind(TokenKind::Let)? {
             self.let_stmt()
         } else {
             let error = match self.lexer.next().transpose()? {
-                None => self.eof_error().into(),
+                None => self.eof_error(),
                 Some(t) => Error::Syntax {
                     message: "only 'let' or 'fun' are allowed as top-level items".to_owned(),
                 }
-                .at(t.line, t.lexeme)
-                .into(),
+                .at(t.line, t.lexeme),
             };
             Err(error)
         }
     }
 
     // <block-stmt> ::= "{" <item-stmt>* "}"
-    pub fn block_stmt(&mut self) -> color_eyre::Result<Vec<Stmt>> {
+    pub fn block_stmt(&mut self) -> Result<Vec<Stmt>> {
         // Consume the left brace
         self.expect(TokenKind::LeftBrace)?;
 
@@ -189,7 +199,7 @@ impl<'src> Parser<'src> {
     // <item-stmt> ::= <let-stmt> | <assign-stmt> | <if-stmt>
     //               | <loop-stmt> | <break-stmt> | <return-stmt>
     //               | <expr-stmt>
-    pub fn item_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn item_stmt(&mut self) -> Result<Stmt> {
         match self.peek().transpose()?.map(|token| token.kind) {
             Some(TokenKind::Let) => self.let_stmt(),
             Some(TokenKind::If) => self.if_stmt(),
@@ -202,7 +212,7 @@ impl<'src> Parser<'src> {
     }
 
     // <expr-stmt> ::= <expr> ";"
-    pub fn expr_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn expr_stmt(&mut self) -> Result<Stmt> {
         let expr = self.expr()?;
         self.expect(TokenKind::Semicolon)?;
 
@@ -211,7 +221,7 @@ impl<'src> Parser<'src> {
 
     // <let-stmt> ::= "let" IDENT ("," IDENT)* ";"
     //              | "let" IDENT "=" <expr> ";"
-    pub fn let_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn let_stmt(&mut self) -> Result<Stmt> {
         self.expect(TokenKind::Let)?;
         let name = self.name()?;
 
@@ -233,13 +243,13 @@ impl<'src> Parser<'src> {
             Ok(Stmt::new_let(names, None))
         } else {
             let error = self.syntax_error("expected ';', '=', or ',' after the variable name");
-            Err(error.into())
+            Err(error)
         }
     }
 
     // <assign-stmt> ::= IDENT "=" <expr> ";"
     // Also handles <expr-stmt> when it starts with IDENT.
-    pub fn assign_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn assign_stmt(&mut self) -> Result<Stmt> {
         let stmt = match self.expr()? {
             Expr::Ident(name) if self.check_kind(TokenKind::Equal)? => {
                 self.expect(TokenKind::Equal)?;
@@ -254,13 +264,13 @@ impl<'src> Parser<'src> {
     }
 
     // IDENT
-    fn name(&mut self) -> color_eyre::Result<String> {
+    fn name(&mut self) -> Result<String> {
         let token = self.expect(TokenKind::Ident)?;
         Ok(token.lexeme.to_owned())
     }
 
     // <if-stmt> ::= "if" "(" <expr> ")" <block-stmt> ("else" <block-stmt>)?
-    pub fn if_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn if_stmt(&mut self) -> Result<Stmt> {
         self.expect(TokenKind::If)?;
         self.expect(TokenKind::LeftParen)?;
         let cond = self.expr()?;
@@ -277,7 +287,7 @@ impl<'src> Parser<'src> {
     }
 
     // <loop-stmt> ::= "loop" <block-stmt>
-    pub fn loop_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn loop_stmt(&mut self) -> Result<Stmt> {
         self.expect(TokenKind::Loop)?;
         let body = self.block_stmt()?;
 
@@ -285,7 +295,7 @@ impl<'src> Parser<'src> {
     }
 
     // <break-stmt> ::= "break" ";"
-    pub fn break_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn break_stmt(&mut self) -> Result<Stmt> {
         self.expect(TokenKind::Break)?;
         self.expect(TokenKind::Semicolon)?;
 
@@ -293,7 +303,7 @@ impl<'src> Parser<'src> {
     }
 
     // <return-stmt> ::= "return" <expr>? ";"
-    pub fn return_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn return_stmt(&mut self) -> Result<Stmt> {
         self.expect(TokenKind::Return)?;
         let value =
             if self.check_if(|t| !matches!(t.kind, TokenKind::Semicolon | TokenKind::EOF))? {
@@ -307,7 +317,7 @@ impl<'src> Parser<'src> {
     }
 
     // <func-stmt> ::= "fun" IDENT "(" <param>? ")" <block-stmt>
-    pub fn fun_stmt(&mut self) -> color_eyre::Result<Stmt> {
+    pub fn fun_stmt(&mut self) -> Result<Stmt> {
         self.expect(TokenKind::Fun)?;
         let name = self.name()?;
         self.expect(TokenKind::LeftParen)?;
@@ -321,7 +331,7 @@ impl<'src> Parser<'src> {
     }
 
     // <param> ::= IDENT ("," IDENT)*
-    pub fn params(&mut self) -> color_eyre::Result<Vec<String>> {
+    pub fn params(&mut self) -> Result<Vec<String>> {
         let mut names = vec![self.name()?];
         while self.consume_kind(TokenKind::Comma)?.is_some() {
             names.push(self.name()?);
@@ -331,7 +341,7 @@ impl<'src> Parser<'src> {
     }
 
     // <expr> ::= <or>
-    fn expr(&mut self) -> color_eyre::Result<Expr> {
+    fn expr(&mut self) -> Result<Expr> {
         self.expr_bp(0)
     }
 
@@ -344,7 +354,7 @@ impl<'src> Parser<'src> {
     // <factor>     ::= <factor> ("*" | "/") <unary> | <unary>
     // <unary>      ::= ("!" | "-") <unary> | <primary>
     // <primary>    ::= INT | BOOL | IDENT | "(" <expr> ")" | <call-expr>
-    fn expr_bp(&mut self, min_bp: usize) -> color_eyre::Result<Expr> {
+    fn expr_bp(&mut self, min_bp: usize) -> Result<Expr> {
         let token = self
             .lexer
             .next()
@@ -367,8 +377,7 @@ impl<'src> Parser<'src> {
                 return Err(Error::Syntax {
                     message: format!("expected an expression, found {kind}"),
                 }
-                .at_line(token.line)
-                .into());
+                .at_line(token.line));
             }
         };
 
@@ -414,7 +423,7 @@ impl<'src> Parser<'src> {
     }
 
     // "(" <expr> ")" alternative of <primary>.
-    fn group(&mut self, token: Token) -> color_eyre::Result<Expr> {
+    fn group(&mut self, token: Token) -> Result<Expr> {
         let expr = self.expr_bp(0)?;
         self.expect(TokenKind::RightParen)?;
         Ok(expr)
@@ -425,7 +434,7 @@ impl<'src> Parser<'src> {
     }
 
     /// Returns the next token without advancing the underlying lexer.
-    fn peek(&self) -> Option<Result<Token<'src>, Located<lexer::Error>>> {
+    fn peek(&self) -> Option<Result<Token<'src>>> {
         // This simulates peeking by cloning the lexer and advancing the clone.
         // This preserves access to the underlying [`Lexer`], which would otherwise
         // be inaccessible if ownership were transferred to a [`Peekable`] wrapper.
@@ -433,16 +442,19 @@ impl<'src> Parser<'src> {
         // The drawback of this is we lose the benefit of caching and have to
         // clone the lexer on every peek. However, cloning this `Lexer` is cheap.
         // It copies some lightweight stack states without any heap allocation.
-        self.lexer.clone().next()
+        self.lexer
+            .clone()
+            .next()
+            .map(|result| result.map_err(Into::into))
     }
 
     /// Checks whether the next token satisfies `pred` without consuming it.
     ///
     /// Returns `false` if the stream is exhausted and propagates lexer errors.
-    fn check_if(&mut self, pred: impl FnOnce(&Token<'src>) -> bool) -> color_eyre::Result<bool> {
+    fn check_if(&mut self, pred: impl FnOnce(&Token<'src>) -> bool) -> Result<bool> {
         match self.peek() {
             Some(Ok(t)) => Ok(pred(&t)),
-            Some(Err(e)) => Err(Report::from(e.clone())),
+            Some(Err(e)) => Err(e),
             None => Ok(false),
         }
     }
@@ -450,13 +462,13 @@ impl<'src> Parser<'src> {
     /// Checks whether the next token has the given kind without consuming it.
     ///
     /// Returns `false` if the stream is exhausted and propagates lexer errors.
-    fn check_kind(&mut self, kind: TokenKind) -> color_eyre::Result<bool> {
+    fn check_kind(&mut self, kind: TokenKind) -> Result<bool> {
         self.check_if(|token| token.kind == kind)
     }
 
     /// Checks whether the next token is EOF or the stream is exhausted
     /// without consuming any token.
-    fn check_end(&mut self) -> color_eyre::Result<bool> {
+    fn check_end(&mut self) -> Result<bool> {
         Ok(!self.check_if(|token| token.kind != TokenKind::EOF)?)
     }
 
@@ -470,13 +482,13 @@ impl<'src> Parser<'src> {
     fn consume_if(
         &mut self,
         pred: impl FnOnce(&Token<'src>) -> bool,
-    ) -> color_eyre::Result<Option<Token<'src>>> {
+    ) -> Result<Option<Token<'src>>> {
         match self.peek().transpose()? {
             Some(Token {
                 kind: TokenKind::EOF,
                 ..
             })
-            | None => Err(self.eof_error().into()),
+            | None => Err(self.eof_error()),
             Some(token) => {
                 if !pred(&token) {
                     return Ok(None);
@@ -493,7 +505,7 @@ impl<'src> Parser<'src> {
     /// - `Ok(None)` if kind doesn't match. The token stays in place.
     /// - `Err` if the lexer reports an error, yields an EOF token, or is
     ///   exhausted.
-    fn consume_kind(&mut self, kind: TokenKind) -> color_eyre::Result<Option<Token<'src>>> {
+    fn consume_kind(&mut self, kind: TokenKind) -> Result<Option<Token<'src>>> {
         self.consume_if(|token| token.kind == kind)
     }
 
@@ -506,13 +518,13 @@ impl<'src> Parser<'src> {
     /// propagates lexer errors.
     ///
     /// Use [`Self::consume_kind`] to leave a mismatched token in place.
-    fn expect(&mut self, kind: TokenKind) -> color_eyre::Result<Token<'_>> {
+    fn expect(&mut self, kind: TokenKind) -> Result<Token<'_>> {
         let error = match self.lexer.next().transpose()? {
             None => self.eof_error(),
             Some(t) if t.kind != kind => self.token_error(kind, t.kind),
             Some(t) => return Ok(t),
         };
-        Err(error.into())
+        Err(error)
     }
 }
 
@@ -788,7 +800,7 @@ mod tests {
     )]
     fn expect_kind_requires_the_given_kind(
         #[case] kind: TokenKind,
-        #[case] expected: Result<Token<'static>, String>,
+        #[case] expected: std::result::Result<Token<'static>, String>,
     ) {
         let mut parser = Parser::new("let");
 

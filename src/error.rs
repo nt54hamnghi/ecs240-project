@@ -37,6 +37,18 @@ impl<E: Error + KindContext> Located<E> {
     pub fn site(&self) -> &Site {
         &self.site
     }
+
+    /// Transforms the inner error while preserving its line and site.
+    pub fn map_error<F>(self, map: impl FnOnce(E) -> F) -> Located<F>
+    where
+        F: Error + KindContext,
+    {
+        Located {
+            error: map(self.error),
+            line: self.line,
+            site: self.site,
+        }
+    }
 }
 
 impl<E: Error + KindContext> Display for Located<E> {
