@@ -295,13 +295,12 @@ impl<'src> Parser<'src> {
     // <return-stmt> ::= "return" <expr>? ";"
     pub fn return_stmt(&mut self) -> color_eyre::Result<Stmt> {
         self.expect(TokenKind::Return)?;
-        let value = if self
-            .check_if(|token| !matches!(token.kind, TokenKind::Semicolon | TokenKind::EOF))?
-        {
-            Some(self.expr()?)
-        } else {
-            None
-        };
+        let value =
+            if self.check_if(|t| !matches!(t.kind, TokenKind::Semicolon | TokenKind::EOF))? {
+                Some(self.expr()?)
+            } else {
+                None
+            };
         self.expect(TokenKind::Semicolon)?;
 
         Ok(Stmt::new_return(value))
@@ -309,13 +308,26 @@ impl<'src> Parser<'src> {
 
     // <func-stmt> ::= "fun" IDENT "(" <param>? ")" <block-stmt>
     pub fn fun_stmt(&mut self) -> color_eyre::Result<Stmt> {
-        todo!()
+        self.expect(TokenKind::Fun)?;
+        let name = self.name()?;
+        self.expect(TokenKind::LeftParen)?;
+        let params = if self.consume_kind(TokenKind::RightParen)?.is_some() {
+            vec![]
+        } else {
+            self.params()?
+        };
+        let body = self.block_stmt()?;
+        Ok(Stmt::new_fun(name, params, body))
     }
 
     // <param> ::= IDENT ("," IDENT)*
-    // Returns Vec<String> instead of Stmt because parameters are simply a collection of identifiers, not statements
     pub fn params(&mut self) -> color_eyre::Result<Vec<String>> {
-        todo!()
+        let mut names = vec![self.name()?];
+        while self.consume_kind(TokenKind::Comma)?.is_some() {
+            names.push(self.name()?);
+        }
+        self.expect(TokenKind::RightParen)?;
+        Ok(names)
     }
 
     // <expr> ::= <or>
@@ -1063,5 +1075,62 @@ mod tests {
             error.to_string(),
             format!("[line 1] SyntaxError: expected ';', found {found}")
         );
+    }
+
+    #[rstest]
+    #[case::no_params("fun f() {}", &[], vec![])]
+    #[case::one_param("fun f(a) {}", &["a"], vec![])]
+    #[case::multiple_params("fun f(a, b) {}", &["a", "b"], vec![])]
+    #[case::multiple_params_with_body(
+        "fun f(a, b) { return b; }",
+        &["a", "b"],
+        vec![Stmt::new_return(Some(Expr::Ident("b".to_owned())))],
+    )]
+    fn parses_fun_stmt(#[case] source: &str, #[case] params: &[&str], #[case] body: Block) {
+        let mut parser = Parser::new(source);
+        let params = params.iter().map(|n| (*n).to_owned()).collect();
+
+        assert_eq!(
+            parser.fun_stmt().unwrap(),
+            Stmt::new_fun("f".to_owned(), params, body)
+        );
+        assert!(parser.check_end().unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_name("fun () {}")]
+    #[case::missing_opening_paren("fun f) {}")]
+    #[case::invalid_param("fun f(1) {}")]
+    #[case::trailing_comma("fun f(a,) {}")]
+    #[case::missing_closing_paren("fun f(a {}")]
+    #[case::wrong_closing_paren("fun f(a; {}")]
+    #[case::missing_body("fun f()")]
+    fn reports_invalid_fun_stmt(#[case] source: &str) {
+        let mut parser = Parser::new(source);
+        // let res = parser.fun_stmt().unwrap_err();
+        // println!("{res}");
+        assert!(parser.fun_stmt().is_err());
+    }
+
+    #[rstest]
+    #[case::one_param("a) {", &["a"])]
+    #[case::multiple_params("a, b, c) {", &["a", "b", "c"])]
+    fn parses_params(#[case] source: &str, #[case] expected: &[&str]) {
+        let mut parser = Parser::new(source);
+
+        assert_eq!(parser.params().unwrap(), expected);
+        assert!(parser.check_kind(TokenKind::LeftBrace).unwrap());
+    }
+
+    #[rstest]
+    #[case::missing_first_param(")")]
+    #[case::invalid_param("1)")]
+    #[case::missing_param_after_comma("a,)")]
+    #[case::missing_comma("a b)")]
+    #[case::wrong_closing_paren("a {")]
+    fn reports_invalid_params(#[case] source: &str) {
+        let mut parser = Parser::new(source);
+
+        assert!(parser.params().is_err());
     }
 }
