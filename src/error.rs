@@ -80,7 +80,7 @@ impl<E: Error + KindContext> Display for Located<E> {
     }
 }
 
-pub trait AlphaContext: KindContext {
+pub trait LocationContext: KindContext {
     fn on(self, line: usize) -> Located<Self>
     where
         Self: Error + Sized,
@@ -94,7 +94,7 @@ pub trait AlphaContext: KindContext {
     }
 }
 
-impl<E: KindContext + Error> AlphaContext for E {}
+impl<E: KindContext + Error> LocationContext for E {}
 
 #[cfg(test)]
 mod tests {

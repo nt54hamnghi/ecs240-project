@@ -5,7 +5,7 @@ use color_eyre::eyre::{Report, eyre};
 
 use crate::ast::expr::{self, Expr, Op};
 use crate::ast::stmt::{Block, Stmt};
-use crate::error::{AlphaContext, KindContext, Located};
+use crate::error::{KindContext, Located, LocationContext};
 use crate::lexer::{self, Lexer};
 use crate::token::{Token, TokenKind};
 

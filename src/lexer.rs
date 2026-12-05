@@ -1,9 +1,9 @@
 use std::iter::Peekable;
 use std::str::CharIndices;
 
-use crate::error::AlphaContext;
 use crate::error::KindContext;
 use crate::error::Located;
+use crate::error::LocationContext;
 use crate::token::{Token, TokenKind};
 
 #[derive(Debug, Clone, thiserror::Error)]
