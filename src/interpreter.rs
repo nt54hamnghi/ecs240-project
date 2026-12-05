@@ -6,6 +6,14 @@ use crate::ast::stmt::Stmt;
 use crate::error::KindContext;
 use crate::value::{self, Value};
 
+pub fn interpret(prog: Vec<Stmt>) -> color_eyre::Result<()> {
+    let mut runner = Interpreter::new();
+    for stmt in prog {
+        runner.exec(stmt)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 pub struct Interpreter {}
 
@@ -33,9 +41,7 @@ impl Display for Error {
         write!(f, "{}: ", self.kind())?;
         match self {
             Self::ValueConversion(error) => Display::fmt(error, f),
-            Self::IntegerOverflow => {
-                f.write_str("result is outside the range of a 64-bit signed integer")
-            }
+            Self::IntegerOverflow => f.write_str("result is outside the i64 range"),
             Self::DivisionByZero => f.write_str("cannot divide by zero"),
         }
     }
@@ -188,7 +194,7 @@ mod tests {
         assert!(matches!(error, Error::IntegerOverflow));
         assert_eq!(
             error.to_string(),
-            "IntegerOverflow: result is outside the range of a 64-bit signed integer"
+            "IntegerOverflow: result is outside the i64 range"
         );
     }
 
