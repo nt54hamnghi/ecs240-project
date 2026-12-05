@@ -67,6 +67,10 @@ impl<'src> Parser<'src> {
     }
 }
 
+pub fn analyze(source: &str) -> (Vec<Stmt>, Vec<Report>) {
+        Parser::new(source).analyze()
+}
+
 impl<'src> Parser<'src> {
     pub fn new(source: &'src str) -> Self {
         Self {
@@ -315,7 +319,17 @@ impl<'src> Parser<'src> {
     // <param> ::= IDENT ("," IDENT)*
     // Returns Vec<String> instead of Stmt because parameters are simply a collection of identifiers, not statements
     pub fn params(&mut self) -> color_eyre::Result<Vec<String>> {
-        todo!()
+
+        // Create a return vector containing the first Ident
+        let mut idents = vec![self.name()?];
+
+        // Expect the optional comma and ident
+        while self.consume_kind(TokenKind::Comma)?.is_some() {
+            idents.push(self.name()?);
+        }
+
+        // Construct and return the params
+        Ok(idents)
     }
 
     // <expr> ::= <or>
