@@ -13,6 +13,10 @@ pub fn parse(source: &str) -> color_eyre::Result<Vec<Stmt>> {
     Parser::new(source).parse()
 }
 
+pub fn analyze(source: &str) -> (Vec<Stmt>, Vec<Report>) {
+    Parser::new(source).analyze()
+}
+
 fn collect_errors(errors: Vec<Report>) -> Report {
     errors
         .into_iter()
@@ -349,12 +353,12 @@ impl<'src> Parser<'src> {
 
     // <param> ::= IDENT ("," IDENT)*
     pub fn params(&mut self) -> Result<Vec<String>> {
-        let mut names = vec![self.name()?];
+        let mut idents = vec![self.name()?];
         while self.consume_kind(TokenKind::Comma)?.is_some() {
-            names.push(self.name()?);
+            idents.push(self.name()?);
         }
         self.expect(TokenKind::RightParen)?;
-        Ok(names)
+        Ok(idents)
     }
 
     // <expr> ::= <or>

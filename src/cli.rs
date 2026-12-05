@@ -20,5 +20,7 @@ pub enum Command {
     },
     /// Check an Alpha script for errors
     #[command(visible_alias = "c")]
-    Check,
+    Check {
+        path: PathBuf,
+    },
 }
