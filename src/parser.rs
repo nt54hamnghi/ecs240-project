@@ -28,6 +28,7 @@ fn collect_errors(errors: Vec<Report>) -> Report {
 #[derive(Debug)]
 struct Parser<'src> {
     lexer: Lexer<'src>,
+    in_loop: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -81,6 +82,7 @@ impl<'src> Parser<'src> {
     pub fn new(source: &'src str) -> Self {
         Self {
             lexer: Lexer::new(source),
+            in_loop: false,
         }
     }
 
@@ -197,7 +199,8 @@ impl<'src> Parser<'src> {
         let Some(token) = self.peek().transpose()? else {
             return Err(self.eof_error());
         };
-        let res = match token.kind {
+
+        match token.kind {
             TokenKind::Let => self.let_stmt(),
             TokenKind::If => self.if_stmt(),
             TokenKind::Loop => self.loop_stmt(),
@@ -213,8 +216,8 @@ impl<'src> Parser<'src> {
                     .expr_stmt()
                     .map_err(|err| err.with("in expression statement"));
             }
-        };
-        res.map_err(|err| err.with(format!("in {} statement", token.kind)))
+        }
+        .map_err(|err| err.with(format!("in {} statement", token.kind)))
     }
 
     // <expr-stmt> ::= <expr> ";"
@@ -293,14 +296,23 @@ impl<'src> Parser<'src> {
 
     // <loop-stmt> ::= "loop" <block-stmt>
     pub fn loop_stmt(&mut self) -> Result<Stmt> {
-        self.expect(TokenKind::Loop)?;
-        let body = self.block_stmt()?;
+        let in_loop = self.in_loop;
+        self.in_loop = true;
+        let body = (|| {
+            self.expect(TokenKind::Loop)?;
+            self.block_stmt()
+        })();
+        self.in_loop = in_loop;
 
-        Ok(Stmt::new_loop(body))
+        Ok(Stmt::new_loop(body?))
     }
 
     // <break-stmt> ::= "break" ";"
     pub fn break_stmt(&mut self) -> Result<Stmt> {
+        if !self.in_loop {
+            return Err(self.syntax_error("'break' outside of a loop"));
+        }
+
         self.expect(TokenKind::Break)?;
         self.expect(TokenKind::Semicolon)?;
 
@@ -1006,7 +1018,7 @@ mod tests {
             Expr::Integer(1),
         )),
     )]
-    fn parses_identifier_led_item_stmt(#[case] source: &str, #[case] expected: Stmt) {
+    fn parses_ident_led_item_stmt(#[case] source: &str, #[case] expected: Stmt) {
         let mut parser = Parser::new(source);
 
         assert_eq!(parser.item_stmt().unwrap(), expected);
@@ -1032,7 +1044,7 @@ mod tests {
     #[case::missing_variable_name("let ;", "expected identifier, found ';'", "'let' statement")]
     #[case::missing_if_paren("if true) {}", "expected '(', found 'true'", "'if' statement")]
     #[case::missing_loop_body("loop }", "expected '{', found '}'", "'loop' statement")]
-    #[case::missing_break_semicolon("break }", "expected ';', found '}'", "'break' statement")]
+    #[case::break_outside_loop("break;", "'break' outside of a loop", "'break' statement")]
     #[case::missing_return_semicolon("return 1 }", "expected ';', found '}'", "'return' statement")]
     #[case::missing_expr_semicolon("1 }", "expected ';', found '}'", "expression statement")]
     fn reports_invalid_item_stmt(
@@ -1083,17 +1095,19 @@ mod tests {
     }
 
     #[rstest]
-    #[case::empty_body("loop {} let x;", vec![])]
-    #[case::non_empty_body(
-        "loop { let x = 1; let y, z; break; } let x;",
-        vec![
-            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
-            Stmt::new_let(vec!["y".to_owned(), "z".to_owned()], None),
-            Stmt::Break,
-        ],
+    #[case::empty_body("loop {}", vec![])]
+    #[case::non_empty_body("loop { true; }", vec![Stmt::new_expr(Expr::Boolean(true))])]
+    #[case::break_in_if(
+        "loop { if (true) { break; } }",
+        vec![Stmt::new_if(Expr::Boolean(true), vec![Stmt::Break], None)],
+    )]
+    #[case::nested_loops(
+        "loop { loop { break; } break; }",
+        vec![Stmt::new_loop(vec![Stmt::Break]), Stmt::Break],
     )]
     fn parses_loop_stmt(#[case] source: &str, #[case] body: Block) {
-        let mut parser = Parser::new(source);
+        let source = format!("{source} let x;");
+        let mut parser = Parser::new(&source);
 
         assert_eq!(parser.loop_stmt().unwrap(), Stmt::new_loop(body));
         assert!(parser.check_kind(TokenKind::Let).unwrap());
@@ -1113,21 +1127,13 @@ mod tests {
     }
 
     #[test]
-    fn parses_break_stmt() {
-        let mut parser = Parser::new("break;");
-
-        assert_eq!(parser.break_stmt().unwrap(), Stmt::Break);
-        assert!(parser.check_end().unwrap());
-    }
-
-    #[test]
     fn reports_missing_break_semicolon() {
-        let mut parser = Parser::new("break");
-        let error = parser.break_stmt().unwrap_err();
+        let mut parser = Parser::new("loop { break }");
+        let error = parser.item_stmt().unwrap_err();
 
         assert_eq!(
             error.to_string(),
-            "[line 1] SyntaxError: expected ';', found end of input"
+            "[line 1] SyntaxError: expected ';', found '}' (in 'loop' statement)"
         );
     }
 
