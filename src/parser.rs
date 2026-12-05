@@ -9,8 +9,6 @@ use crate::error::{AlphaContext, KindContext, Located};
 use crate::lexer::{self, Lexer};
 use crate::token::{Token, TokenKind};
 
-type Result<T> = std::result::Result<T, Located<Error>>;
-
 pub fn parse(source: &str) -> color_eyre::Result<Vec<Stmt>> {
     Parser::new(source).parse()
 }
@@ -26,10 +24,12 @@ fn collect_errors(errors: Vec<Report>) -> Report {
 // This parser uses Pratt parsing, following the approach described at:
 // https://matklad.github.io/2020/04/13/simple-but-powerful-pratt-parsing.html
 #[derive(Debug)]
-struct Parser<'src> {
+pub struct Parser<'src> {
     lexer: Lexer<'src>,
     in_loop: bool,
 }
+
+type Result<T> = std::result::Result<T, Located<Error>>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -464,7 +464,7 @@ impl<'src> Parser<'src> {
     // IDENT alternative of <primary>.
     fn ident(&self, token: Token) -> Expr {
         assert_eq!(token.kind, TokenKind::Ident);
-        Expr::Ident(token.lexeme.to_owned())
+        Expr::new_ident(token.lexeme)
     }
 
     // "(" <expr> ")" alternative of <primary>.
@@ -658,11 +658,11 @@ mod tests {
     #[case::integer("42", Expr::Integer(42))]
     #[case::true_literal("true", Expr::Boolean(true))]
     #[case::false_literal("false", Expr::Boolean(false))]
-    #[case::ident("item", Expr::Ident("item".to_owned()))]
+    #[case::ident("item", Expr::new_ident("item"))]
     #[case::grouped_integer("(42)", Expr::Integer(42))]
     #[case::grouped_true("(true)", Expr::Boolean(true))]
     #[case::grouped_false("(false)", Expr::Boolean(false))]
-    #[case::grouped_ident("(item)", Expr::Ident("item".to_owned()))]
+    #[case::grouped_ident("(item)", Expr::new_ident("item"))]
     fn parses_primary_expr(#[case] source: &str, #[case] expected: Expr) {
         let mut parser = Parser::new(source);
 
@@ -674,7 +674,7 @@ mod tests {
     #[case::logical_not("!a", Op::Not)]
     fn parses_unary_expr(#[case] source: &str, #[case] op: Op) {
         let mut parser = Parser::new(source);
-        let expected = Expr::new_unary(op, Expr::Ident("a".to_owned()));
+        let expected = Expr::new_unary(op, Expr::new_ident("a"));
 
         assert_eq!(parser.expr().unwrap(), expected);
     }
@@ -694,8 +694,7 @@ mod tests {
     #[case::or("a | b", Op::Or)]
     fn parses_binary_expr(#[case] source: &str, #[case] op: Op) {
         let mut parser = Parser::new(source);
-        let expected =
-            Expr::new_binary(Expr::Ident("a".to_owned()), op, Expr::Ident("b".to_owned()));
+        let expected = Expr::new_binary(Expr::new_ident("a"), op, Expr::new_ident("b"));
 
         assert_eq!(parser.expr().unwrap(), expected);
     }
@@ -716,9 +715,9 @@ mod tests {
     fn parses_binary_op_as_left_associative(#[case] source: &str, #[case] op: Op) {
         let mut parser = Parser::new(source);
         let expected = Expr::new_binary(
-            Expr::new_binary(Expr::Ident("a".to_owned()), op, Expr::Ident("b".to_owned())),
+            Expr::new_binary(Expr::new_ident("a"), op, Expr::new_ident("b")),
             op,
-            Expr::Ident("c".to_owned()),
+            Expr::new_ident("c"),
         );
 
         assert_eq!(parser.expr().unwrap(), expected);
@@ -737,13 +736,9 @@ mod tests {
     ) {
         let mut parser = Parser::new(source);
         let expected = Expr::new_binary(
-            Expr::Ident("a".to_owned()),
+            Expr::new_ident("a"),
             outer_op,
-            Expr::new_binary(
-                Expr::Ident("b".to_owned()),
-                inner_op,
-                Expr::Ident("c".to_owned()),
-            ),
+            Expr::new_binary(Expr::new_ident("b"), inner_op, Expr::new_ident("c")),
         );
 
         assert_eq!(parser.expr().unwrap(), expected);
@@ -752,14 +747,10 @@ mod tests {
     #[test]
     fn parses_composed_expr_with_grouping() {
         let mut parser = Parser::new("-a * (b + c) / d");
-        let negated = Expr::new_unary(Op::Neg, Expr::Ident("a".to_owned()));
-        let sum = Expr::new_binary(
-            Expr::Ident("b".to_owned()),
-            Op::Add,
-            Expr::Ident("c".to_owned()),
-        );
+        let negated = Expr::new_unary(Op::Neg, Expr::new_ident("a"));
+        let sum = Expr::new_binary(Expr::new_ident("b"), Op::Add, Expr::new_ident("c"));
         let product = Expr::new_binary(negated, Op::Mul, sum);
-        let expected = Expr::new_binary(product, Op::Div, Expr::Ident("d".to_owned()));
+        let expected = Expr::new_binary(product, Op::Div, Expr::new_ident("d"));
 
         assert_eq!(parser.expr().unwrap(), expected);
     }
@@ -893,7 +884,7 @@ mod tests {
         #[case] else_block: Block,
     ) {
         let mut parser = Parser::new(source);
-        let ident = Expr::Ident("ready".to_owned());
+        let ident = Expr::new_ident("ready");
         let expected = Stmt::new_if(ident, then_block, Some(else_block));
 
         assert_eq!(parser.if_stmt().unwrap(), expected);
@@ -911,7 +902,7 @@ mod tests {
     )]
     fn parses_if_stmt_without_else(#[case] source: &str, #[case] then_block: Block) {
         let mut parser = Parser::new(source);
-        let ident = Expr::Ident("ready".to_owned());
+        let ident = Expr::new_ident("ready");
         let expected = Stmt::new_if(ident, then_block, None);
 
         assert_eq!(parser.if_stmt().unwrap(), expected);
@@ -939,7 +930,7 @@ mod tests {
         "{ let x = 1; return x; } let y;",
         vec![
             Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
-            Stmt::new_return(Some(Expr::Ident("x".to_owned()))),
+            Stmt::new_return(Some(Expr::new_ident("x"))),
         ],
         TokenKind::Let,
     )]
@@ -998,25 +989,17 @@ mod tests {
         "x = x * 2;",
         Stmt::new_assign(
             "x".to_owned(),
-            Expr::new_binary(Expr::Ident("x".to_owned()), Op::Mul, Expr::Integer(2)),
+            Expr::new_binary(Expr::new_ident("x"), Op::Mul, Expr::Integer(2)),
         ),
     )]
-    #[case::identifier("x;", Stmt::new_expr(Expr::Ident("x".to_owned())))]
+    #[case::identifier("x;", Stmt::new_expr(Expr::new_ident("x")))]
     #[case::addition(
         "x + 1;",
-        Stmt::new_expr(Expr::new_binary(
-            Expr::Ident("x".to_owned()),
-            Op::Add,
-            Expr::Integer(1),
-        )),
+        Stmt::new_expr(Expr::new_binary(Expr::new_ident("x"), Op::Add, Expr::Integer(1),))
     )]
     #[case::equality(
         "x == 1;",
-        Stmt::new_expr(Expr::new_binary(
-            Expr::Ident("x".to_owned()),
-            Op::Eq,
-            Expr::Integer(1),
-        )),
+        Stmt::new_expr(Expr::new_binary(Expr::new_ident("x"), Op::Eq, Expr::Integer(1),))
     )]
     fn parses_ident_led_item_stmt(#[case] source: &str, #[case] expected: Stmt) {
         let mut parser = Parser::new(source);
@@ -1189,7 +1172,7 @@ mod tests {
     #[case::multiple_params_with_body(
         "fun f(a, b) { return b; }",
         &["a", "b"],
-        vec![Stmt::new_return(Some(Expr::Ident("b".to_owned())))],
+        vec![Stmt::new_return(Some(Expr::new_ident("b")))],
     )]
     fn parses_fun_stmt(#[case] source: &str, #[case] params: &[&str], #[case] body: Block) {
         let mut parser = Parser::new(source);

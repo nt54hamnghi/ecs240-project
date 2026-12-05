@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub enum Op {
@@ -37,18 +39,22 @@ pub enum Expr {
 }
 
 impl Expr {
+    pub fn new_ident(name: impl Into<String>) -> Self {
+        Self::Ident(name.into())
+    }
+
     pub fn new_unary(op: Op, operand: Expr) -> Self {
         Self::Unary(UnaryExpr {
             op,
-            operand: Box::new(operand),
+            operand: Rc::new(operand),
         })
     }
 
     pub fn new_binary(left: Expr, op: Op, right: Expr) -> Self {
         Self::Binary(BinaryExpr {
-            left: Box::new(left),
+            left: Rc::new(left),
             op,
-            right: Box::new(right),
+            right: Rc::new(right),
         })
     }
 
@@ -73,7 +79,7 @@ impl From<bool> for Expr {
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct UnaryExpr {
     pub op: Op,
-    pub operand: Box<Expr>,
+    pub operand: Rc<Expr>,
 }
 
 impl From<UnaryExpr> for Expr {
@@ -85,9 +91,9 @@ impl From<UnaryExpr> for Expr {
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct BinaryExpr {
-    pub left: Box<Expr>,
+    pub left: Rc<Expr>,
     pub op: Op,
-    pub right: Box<Expr>,
+    pub right: Rc<Expr>,
 }
 
 impl From<BinaryExpr> for Expr {

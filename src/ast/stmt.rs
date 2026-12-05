@@ -144,10 +144,6 @@ mod tests {
     use super::*;
     use crate::ast::expr::{Expr, Op};
 
-    fn ident(name: &str) -> Expr {
-        Expr::Ident(name.to_owned())
-    }
-
     fn int(value: i64) -> Expr {
         value.into()
     }
@@ -168,18 +164,18 @@ mod tests {
     #[test]
     fn builds_sum_example_from_proposal() {
         let if_stmt = Stmt::new_if(
-            Expr::new_binary(ident("i"), Op::Ge, ident("n")),
+            Expr::new_binary(Expr::new_ident("i"), Op::Ge, Expr::new_ident("n")),
             vec![Stmt::Break],
             Some(vec![Stmt::new_assign(
                 "i".to_string(),
-                Expr::new_binary(ident("i"), Op::Add, int(1)),
+                Expr::new_binary(Expr::new_ident("i"), Op::Add, int(1)),
             )]),
         );
 
         let body = vec![
             Stmt::new_let(vec!["i".to_string()], Some(int(0))),
             Stmt::new_loop(vec![if_stmt]),
-            Stmt::new_return(Some(ident("i"))),
+            Stmt::new_return(Some(Expr::new_ident("i"))),
         ];
 
         let sum = Stmt::new_fun("sum".to_string(), vec!["n".to_string()], body);
@@ -191,7 +187,7 @@ mod tests {
         assert_eq!(fun.params, vec!["n".to_string()]);
         assert_eq!(fun.body.len(), 3);
         assert!(matches!(fun.body[1], Stmt::Loop(_)));
-        assert_eq!(fun.body[2], Stmt::new_return(Some(ident("i"))));
+        assert_eq!(fun.body[2], Stmt::new_return(Some(Expr::new_ident("i"))));
     }
 
     #[test]
