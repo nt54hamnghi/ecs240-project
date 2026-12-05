@@ -3,7 +3,7 @@ use std::iter::Peekable;
 use color_eyre::Section;
 use color_eyre::eyre::{Report, eyre};
 
-use crate::ast::expr::{self, Expr, Op};
+use crate::ast::expr::{self, Expr, ExprKind, Op};
 use crate::ast::stmt::{Block, Stmt};
 use crate::error::{KindContext, Located, LocationContext};
 use crate::lexer::{self, Lexer};
@@ -263,15 +263,20 @@ impl<'src> Parser<'src> {
     // <assign-stmt> ::= IDENT "=" <expr> ";"
     // Also handles <expr-stmt> when it starts with IDENT.
     pub fn assign_stmt(&mut self) -> Result<Stmt> {
-        let stmt = match self.expr()? {
-            Expr::Ident(name) if self.consume_kind(TokenKind::Equal)?.is_some() => {
-                let value = self.expr()?;
-                Stmt::new_assign(name, value)
-            }
-            expr => Stmt::new_expr(expr),
+        let expr = self.expr()?;
+        let stmt = if matches!(expr.kind(), ExprKind::Ident(_))
+            && self.consume_kind(TokenKind::Equal)?.is_some()
+        {
+            let ExprKind::Ident(name) = expr.into_kind() else {
+                unreachable!();
+            };
+            let value = self.expr()?;
+            Stmt::new_assign(name, value)
+        } else {
+            Stmt::new_expr(expr)
         };
-        self.expect(TokenKind::Semicolon)?;
 
+        self.expect(TokenKind::Semicolon)?;
         Ok(stmt)
     }
 
@@ -320,7 +325,7 @@ impl<'src> Parser<'src> {
         self.expect(TokenKind::Break)?;
         self.expect(TokenKind::Semicolon)?;
 
-        Ok(Stmt::Break)
+        Ok(Stmt::new_break())
     }
 
     // <return-stmt> ::= "return" <expr>? ";"
@@ -436,7 +441,7 @@ impl<'src> Parser<'src> {
 
     // <call-expr> ::= IDENT "(" <args>? ")"
     fn call_expr(&mut self, ident: Expr) -> Result<Expr> {
-        let Expr::Ident(callee) = ident else {
+        let ExprKind::Ident(callee) = ident.into_kind() else {
             return Err(
                 self.syntax_error("expected a function name, found a non-identifier expression")
             );
@@ -659,13 +664,13 @@ mod tests {
     use rstest::rstest;
 
     #[rstest]
-    #[case::integer("42", Expr::Integer(42))]
-    #[case::true_literal("true", Expr::Boolean(true))]
-    #[case::false_literal("false", Expr::Boolean(false))]
+    #[case::integer("42", Expr::new_integer(42))]
+    #[case::true_literal("true", Expr::new_bool(true))]
+    #[case::false_literal("false", Expr::new_bool(false))]
     #[case::ident("item", Expr::new_ident("item"))]
-    #[case::grouped_integer("(42)", Expr::Integer(42))]
-    #[case::grouped_true("(true)", Expr::Boolean(true))]
-    #[case::grouped_false("(false)", Expr::Boolean(false))]
+    #[case::grouped_integer("(42)", Expr::new_integer(42))]
+    #[case::grouped_true("(true)", Expr::new_bool(true))]
+    #[case::grouped_false("(false)", Expr::new_bool(false))]
     #[case::grouped_ident("(item)", Expr::new_ident("item"))]
     fn parses_primary_expr(#[case] source: &str, #[case] expected: Expr) {
         let mut parser = Parser::new(source);
@@ -878,7 +883,7 @@ mod tests {
         "if (ready) {} else { let x = 1; let y, z; }",
         vec![],
         vec![
-            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::new_integer(1))),
             Stmt::new_let(vec!["y".to_owned(), "z".to_owned()], None),
         ],
     )]
@@ -900,7 +905,7 @@ mod tests {
     #[case::non_empty_block(
         "if (ready) { let x = 1; let y, z; }",
         vec![
-            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::new_integer(1))),
             Stmt::new_let(vec!["y".to_owned(), "z".to_owned()], None),
         ],
     )]
@@ -933,7 +938,7 @@ mod tests {
     #[case::non_empty(
         "{ let x = 1; return x; } let y;",
         vec![
-            Stmt::new_let(vec!["x".to_owned()], Some(Expr::Integer(1))),
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::new_integer(1))),
             Stmt::new_return(Some(Expr::new_ident("x"))),
         ],
         TokenKind::Let,
@@ -993,17 +998,17 @@ mod tests {
         "x = x * 2;",
         Stmt::new_assign(
             "x".to_owned(),
-            Expr::new_binary(Expr::new_ident("x"), Op::Mul, Expr::Integer(2)),
+            Expr::new_binary(Expr::new_ident("x"), Op::Mul, Expr::new_integer(2)),
         ),
     )]
     #[case::identifier("x;", Stmt::new_expr(Expr::new_ident("x")))]
     #[case::addition(
         "x + 1;",
-        Stmt::new_expr(Expr::new_binary(Expr::new_ident("x"), Op::Add, Expr::Integer(1),))
+        Stmt::new_expr(Expr::new_binary(Expr::new_ident("x"), Op::Add, Expr::new_integer(1),))
     )]
     #[case::equality(
         "x == 1;",
-        Stmt::new_expr(Expr::new_binary(Expr::new_ident("x"), Op::Eq, Expr::Integer(1),))
+        Stmt::new_expr(Expr::new_binary(Expr::new_ident("x"), Op::Eq, Expr::new_integer(1),))
     )]
     fn parses_ident_led_item_stmt(#[case] source: &str, #[case] expected: Stmt) {
         let mut parser = Parser::new(source);
@@ -1054,7 +1059,7 @@ mod tests {
         "let x = 1;",
         Stmt::new_let(
             vec!["x".to_owned()],
-            Some(Expr::Integer(1)),
+            Some(Expr::new_integer(1)),
         ),
     )]
     #[case::multiple_names(
@@ -1083,14 +1088,14 @@ mod tests {
 
     #[rstest]
     #[case::empty_body("loop {}", vec![])]
-    #[case::non_empty_body("loop { true; }", vec![Stmt::new_expr(Expr::Boolean(true))])]
+    #[case::non_empty_body("loop { true; }", vec![Stmt::new_expr(Expr::new_bool(true))])]
     #[case::break_in_if(
         "loop { if (true) { break; } }",
-        vec![Stmt::new_if(Expr::Boolean(true), vec![Stmt::Break], None)],
+        vec![Stmt::new_if(Expr::new_bool(true), vec![Stmt::new_break()], None)],
     )]
     #[case::nested_loops(
         "loop { loop { break; } break; }",
-        vec![Stmt::new_loop(vec![Stmt::Break]), Stmt::Break],
+        vec![Stmt::new_loop(vec![Stmt::new_break()]), Stmt::new_break()],
     )]
     fn parses_loop_stmt(#[case] source: &str, #[case] body: Block) {
         let source = format!("{source} let x;");
@@ -1126,7 +1131,7 @@ mod tests {
 
     #[rstest]
     #[case::without_value("return;", Stmt::new_return(None))]
-    #[case::with_value("return 42;", Stmt::new_return(Some(Expr::Integer(42))))]
+    #[case::with_value("return 42;", Stmt::new_return(Some(Expr::new_integer(42))))]
     fn parses_return_stmt(#[case] source: &str, #[case] expected: Stmt) {
         let mut parser = Parser::new(source);
 
@@ -1150,7 +1155,7 @@ mod tests {
     #[test]
     fn parses_expr_stmt() {
         let mut parser = Parser::new("1 + 2; }");
-        let expr = Expr::new_binary(Expr::Integer(1), Op::Add, Expr::Integer(2));
+        let expr = Expr::new_binary(Expr::new_integer(1), Op::Add, Expr::new_integer(2));
 
         assert_eq!(parser.expr_stmt().unwrap(), Stmt::new_expr(expr));
         assert!(parser.check_kind(TokenKind::RightBrace).unwrap());
@@ -1227,12 +1232,12 @@ mod tests {
     }
 
     #[rstest]
-    #[case::one_arg("42)", vec![Expr::Integer(42)])]
+    #[case::one_arg("42)", vec![Expr::new_integer(42)])]
     #[case::multiple_args(
         "1 + 2, true)",
         vec![
-            Expr::new_binary(Expr::Integer(1), Op::Add, Expr::Integer(2)),
-            Expr::Boolean(true),
+            Expr::new_binary(Expr::new_integer(1), Op::Add, Expr::new_integer(2)),
+            Expr::new_bool(true),
         ],
     )]
     fn parses_args(#[case] source: &str, #[case] expected: Vec<Expr>) {
@@ -1253,11 +1258,11 @@ mod tests {
 
     #[rstest]
     #[case::no_args("f()", vec![])]
-    #[case::one_arg("f(42)", vec![Expr::Integer(42)])]
-    #[case::multiple_args("f(42, true)", vec![Expr::Integer(42), Expr::Boolean(true)])]
+    #[case::one_arg("f(42)", vec![Expr::new_integer(42)])]
+    #[case::multiple_args("f(42, true)", vec![Expr::new_integer(42), Expr::new_bool(true)])]
     #[case::nested_call(
         "f(g(42))",
-        vec![Expr::new_call("g".to_owned(), vec![Expr::Integer(42)])],
+        vec![Expr::new_call("g".to_owned(), vec![Expr::new_integer(42)])],
     )]
     fn parses_call_expr(#[case] source: &str, #[case] args: Vec<Expr>) {
         let mut parser = Parser::new(source);
@@ -1267,8 +1272,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::arithmetic("-f(42) + 1", Op::Neg, Op::Add, Expr::Integer(1))]
-    #[case::boolean("!f(42) & true", Op::Not, Op::And, Expr::Boolean(true))]
+    #[case::arithmetic("-f(42) + 1", Op::Neg, Op::Add, Expr::new_integer(1))]
+    #[case::boolean("!f(42) & true", Op::Not, Op::And, Expr::new_bool(true))]
     fn call_expr_binds_tighter_than_unary_and_binary_ops(
         #[case] source: &str,
         #[case] unary: Op,
@@ -1276,7 +1281,7 @@ mod tests {
         #[case] rhs: Expr,
     ) {
         let mut parser = Parser::new(source);
-        let call = Expr::new_call("f".to_owned(), vec![Expr::Integer(42)]);
+        let call = Expr::new_call("f".to_owned(), vec![Expr::new_integer(42)]);
         let expected = Expr::new_binary(Expr::new_unary(unary, call), binary, rhs);
 
         assert_eq!(parser.expr().unwrap(), expected);

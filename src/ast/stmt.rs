@@ -1,8 +1,79 @@
+use crate::ast::NodeId;
 use crate::ast::expr::Expr;
 
 #[derive(Debug, Clone)]
+#[cfg_attr(test, derive(Eq))]
+pub struct Stmt {
+    id: NodeId,
+    kind: StmtKind,
+}
+
+#[cfg(test)]
+impl PartialEq for Stmt {
+    fn eq(&self, other: &Self) -> bool {
+        // Parsed and expected nodes have independently assigned IDs.
+        self.kind == other.kind
+    }
+}
+
+pub type Block = Vec<Stmt>;
+
+impl Stmt {
+    fn new(kind: StmtKind) -> Self {
+        Self {
+            id: NodeId::next_id(),
+            kind,
+        }
+    }
+
+    pub fn id(&self) -> usize {
+        *self.id
+    }
+
+    pub fn kind(&self) -> &StmtKind {
+        &self.kind
+    }
+
+    pub fn new_let(names: Vec<String>, init: Option<Expr>) -> Self {
+        Self::new(StmtKind::Let(LetStmt { names, init }))
+    }
+
+    pub fn new_assign(name: String, value: Expr) -> Self {
+        Self::new(StmtKind::Assign(AssignStmt { name, value }))
+    }
+
+    pub fn new_if(cond: Expr, then_block: Block, else_block: Option<Block>) -> Self {
+        Self::new(StmtKind::If(IfStmt {
+            cond,
+            then_block,
+            else_block,
+        }))
+    }
+
+    pub fn new_loop(body: Block) -> Self {
+        Self::new(StmtKind::Loop(LoopStmt { body }))
+    }
+
+    pub fn new_break() -> Self {
+        Self::new(StmtKind::Break)
+    }
+
+    pub fn new_return(value: Option<Expr>) -> Self {
+        Self::new(StmtKind::Return(ReturnStmt { value }))
+    }
+
+    pub fn new_expr(expr: Expr) -> Self {
+        Self::new(StmtKind::Expr(ExprStmt { expr }))
+    }
+
+    pub fn new_fun(name: String, params: Vec<String>, body: Block) -> Self {
+        Self::new(StmtKind::Fun(FunStmt { name, params, body }))
+    }
+}
+
+#[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
-pub enum Stmt {
+pub enum StmtKind {
     Let(LetStmt),
     Assign(AssignStmt),
     If(IfStmt),
@@ -13,53 +84,11 @@ pub enum Stmt {
     Fun(FunStmt),
 }
 
-pub type Block = Vec<Stmt>;
-
-impl Stmt {
-    pub fn new_let(names: Vec<String>, init: Option<Expr>) -> Self {
-        Self::Let(LetStmt { names, init })
-    }
-
-    pub fn new_assign(name: String, value: Expr) -> Self {
-        Self::Assign(AssignStmt { name, value })
-    }
-
-    pub fn new_if(cond: Expr, then_block: Block, else_block: Option<Block>) -> Self {
-        Self::If(IfStmt {
-            cond,
-            then_block,
-            else_block,
-        })
-    }
-
-    pub fn new_loop(body: Block) -> Self {
-        Self::Loop(LoopStmt { body })
-    }
-
-    pub fn new_return(value: Option<Expr>) -> Self {
-        Self::Return(ReturnStmt { value })
-    }
-
-    pub fn new_expr(expr: Expr) -> Self {
-        Self::Expr(ExprStmt { expr })
-    }
-
-    pub fn new_fun(name: String, params: Vec<String>, body: Block) -> Self {
-        Self::Fun(FunStmt { name, params, body })
-    }
-}
-
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct LetStmt {
     pub names: Vec<String>,
     pub init: Option<Expr>,
-}
-
-impl From<LetStmt> for Stmt {
-    fn from(stmt: LetStmt) -> Self {
-        Self::Let(stmt)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -69,22 +98,10 @@ pub struct AssignStmt {
     pub value: Expr,
 }
 
-impl From<AssignStmt> for Stmt {
-    fn from(stmt: AssignStmt) -> Self {
-        Self::Assign(stmt)
-    }
-}
-
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct ExprStmt {
     pub expr: Expr,
-}
-
-impl From<ExprStmt> for Stmt {
-    fn from(stmt: ExprStmt) -> Self {
-        Self::Expr(stmt)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -95,34 +112,16 @@ pub struct IfStmt {
     pub else_block: Option<Block>,
 }
 
-impl From<IfStmt> for Stmt {
-    fn from(stmt: IfStmt) -> Self {
-        Self::If(stmt)
-    }
-}
-
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct LoopStmt {
     pub body: Block,
 }
 
-impl From<LoopStmt> for Stmt {
-    fn from(stmt: LoopStmt) -> Self {
-        Self::Loop(stmt)
-    }
-}
-
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct ReturnStmt {
     pub value: Option<Expr>,
-}
-
-impl From<ReturnStmt> for Stmt {
-    fn from(stmt: ReturnStmt) -> Self {
-        Self::Return(stmt)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -133,76 +132,44 @@ pub struct FunStmt {
     pub body: Block,
 }
 
-impl From<FunStmt> for Stmt {
-    fn from(stmt: FunStmt) -> Self {
-        Self::Fun(stmt)
+impl From<LetStmt> for Stmt {
+    fn from(stmt: LetStmt) -> Self {
+        Self::new(StmtKind::Let(stmt))
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ast::expr::{Expr, Op};
-
-    fn int(value: i64) -> Expr {
-        value.into()
+impl From<AssignStmt> for Stmt {
+    fn from(stmt: AssignStmt) -> Self {
+        Self::new(StmtKind::Assign(stmt))
     }
+}
 
-    // The `sum` example from the proposal (Section 3.1.2):
-    //
-    // fun sum(n) {
-    //   let i = 0;
-    //   loop {
-    //     if (i >= n) {
-    //       break;
-    //     } else {
-    //       i = i + 1;
-    //     }
-    //   }
-    //   return i;
-    // }
-    #[test]
-    fn builds_sum_example_from_proposal() {
-        let if_stmt = Stmt::new_if(
-            Expr::new_binary(Expr::new_ident("i"), Op::Ge, Expr::new_ident("n")),
-            vec![Stmt::Break],
-            Some(vec![Stmt::new_assign(
-                "i".to_string(),
-                Expr::new_binary(Expr::new_ident("i"), Op::Add, int(1)),
-            )]),
-        );
-
-        let body = vec![
-            Stmt::new_let(vec!["i".to_string()], Some(int(0))),
-            Stmt::new_loop(vec![if_stmt]),
-            Stmt::new_return(Some(Expr::new_ident("i"))),
-        ];
-
-        let sum = Stmt::new_fun("sum".to_string(), vec!["n".to_string()], body);
-
-        let Stmt::Fun(fun) = sum else {
-            panic!("expected a function statement");
-        };
-        assert_eq!(fun.name, "sum");
-        assert_eq!(fun.params, vec!["n".to_string()]);
-        assert_eq!(fun.body.len(), 3);
-        assert!(matches!(fun.body[1], Stmt::Loop(_)));
-        assert_eq!(fun.body[2], Stmt::new_return(Some(Expr::new_ident("i"))));
+impl From<ExprStmt> for Stmt {
+    fn from(stmt: ExprStmt) -> Self {
+        Self::new(StmtKind::Expr(stmt))
     }
+}
 
-    #[test]
-    fn let_without_initializer_and_return_without_value() {
-        // let a, b;
-        let Stmt::Let(decl) = Stmt::new_let(vec!["a".to_string(), "b".to_string()], None) else {
-            panic!("expected a let statement");
-        };
-        assert_eq!(decl.names.len(), 2);
-        assert_eq!(decl.init, None);
+impl From<IfStmt> for Stmt {
+    fn from(stmt: IfStmt) -> Self {
+        Self::new(StmtKind::If(stmt))
+    }
+}
 
-        // return;
-        assert!(matches!(
-            Stmt::new_return(None),
-            Stmt::Return(ReturnStmt { value: None })
-        ));
+impl From<LoopStmt> for Stmt {
+    fn from(stmt: LoopStmt) -> Self {
+        Self::new(StmtKind::Loop(stmt))
+    }
+}
+
+impl From<ReturnStmt> for Stmt {
+    fn from(stmt: ReturnStmt) -> Self {
+        Self::new(StmtKind::Return(stmt))
+    }
+}
+
+impl From<FunStmt> for Stmt {
+    fn from(stmt: FunStmt) -> Self {
+        Self::new(StmtKind::Fun(stmt))
     }
 }

@@ -1,7 +1,7 @@
 use std::fmt::{self, Display};
 use std::ops::Not;
 
-use crate::ast::expr::{BinaryExpr, Expr, Op, UnaryExpr};
+use crate::ast::expr::{BinaryExpr, Expr, ExprKind, Op, UnaryExpr};
 use crate::ast::stmt::Stmt;
 use crate::error::KindContext;
 use crate::value::{self, Value};
@@ -57,13 +57,13 @@ impl Interpreter {
     }
 
     fn eval(&mut self, expr: &Expr) -> Result<Value> {
-        let val = match expr {
-            Expr::Integer(n) => (*n).into(),
-            Expr::Boolean(b) => (*b).into(),
-            Expr::Ident(v) => todo!(),
-            Expr::Unary(u) => self.eval_unary_expr(u)?,
-            Expr::Binary(b) => self.eval_binary_expr(b)?,
-            Expr::Call(c) => todo!(),
+        let val = match expr.kind() {
+            ExprKind::Integer(n) => (*n).into(),
+            ExprKind::Boolean(b) => (*b).into(),
+            ExprKind::Ident(_) => todo!(),
+            ExprKind::Unary(u) => self.eval_unary_expr(u)?,
+            ExprKind::Binary(b) => self.eval_binary_expr(b)?,
+            ExprKind::Call(_) => todo!(),
         };
         Ok(val)
     }
@@ -157,11 +157,11 @@ mod tests {
     use rstest::rstest;
 
     #[rstest]
-    #[case::neg_positive(Op::Neg, Expr::Integer(42), Value::Integer(-42))]
-    #[case::neg_negative(Op::Neg, Expr::Integer(-42), Value::Integer(42))]
-    #[case::neg_zero(Op::Neg, Expr::Integer(0), Value::Integer(0))]
-    #[case::not_true(Op::Not, Expr::Boolean(true), Value::Boolean(false))]
-    #[case::not_false(Op::Not, Expr::Boolean(false), Value::Boolean(true))]
+    #[case::neg_positive(Op::Neg, Expr::new_integer(42), Value::Integer(-42))]
+    #[case::neg_negative(Op::Neg, Expr::new_integer(-42), Value::Integer(42))]
+    #[case::neg_zero(Op::Neg, Expr::new_integer(0), Value::Integer(0))]
+    #[case::not_true(Op::Not, Expr::new_bool(true), Value::Boolean(false))]
+    #[case::not_false(Op::Not, Expr::new_bool(false), Value::Boolean(true))]
     fn evaluates_unary_expr(#[case] op: Op, #[case] operand: Expr, #[case] expected: Value) {
         let expr = Expr::new_unary(op, operand);
 
@@ -171,12 +171,12 @@ mod tests {
     #[rstest]
     #[case::neg_boolean(
         Op::Neg,
-        Expr::Boolean(true),
+        Expr::new_bool(true),
         "ValueConversionError: unable to convert true to integer"
     )]
     #[case::not_integer(
         Op::Not,
-        Expr::Integer(42),
+        Expr::new_integer(42),
         "ValueConversionError: unable to convert 42 to boolean"
     )]
     fn reports_invalid_unary_expr(#[case] op: Op, #[case] operand: Expr, #[case] expected: &str) {
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn reports_negation_overflow() {
-        let expr = Expr::new_unary(Op::Neg, Expr::Integer(i64::MIN));
+        let expr = Expr::new_unary(Op::Neg, Expr::new_integer(i64::MIN));
 
         let error = Interpreter::new().eval(&expr).unwrap_err();
         assert!(matches!(error, Error::IntegerOverflow));
@@ -262,11 +262,11 @@ mod tests {
     }
 
     #[rstest]
-    #[case::arithmetic_left(Expr::Boolean(true), Op::Add, Expr::Integer(1))]
-    #[case::arithmetic_right(Expr::Integer(1), Op::Add, Expr::Boolean(true))]
-    #[case::comparison(Expr::Boolean(true), Op::Eq, Expr::Boolean(true))]
-    #[case::boolean_left(Expr::Integer(1), Op::And, Expr::Boolean(true))]
-    #[case::boolean_right(Expr::Boolean(true), Op::Or, Expr::Integer(1))]
+    #[case::arithmetic_left(Expr::new_bool(true), Op::Add, Expr::new_integer(1))]
+    #[case::arithmetic_right(Expr::new_integer(1), Op::Add, Expr::new_bool(true))]
+    #[case::comparison(Expr::new_bool(true), Op::Eq, Expr::new_bool(true))]
+    #[case::boolean_left(Expr::new_integer(1), Op::And, Expr::new_bool(true))]
+    #[case::boolean_right(Expr::new_bool(true), Op::Or, Expr::new_integer(1))]
     fn rejects_invalid_binary_operands(#[case] left: Expr, #[case] op: Op, #[case] right: Expr) {
         let expr = Expr::new_binary(left, op, right);
 
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn reports_division_by_zero() {
-        let expr = Expr::new_binary(Expr::Integer(42), Op::Div, Expr::Integer(0));
+        let expr = Expr::new_binary(Expr::new_integer(42), Op::Div, Expr::new_integer(0));
 
         let error = Interpreter::new().eval(&expr).unwrap_err();
         assert!(matches!(error, Error::DivisionByZero));
