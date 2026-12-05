@@ -1,6 +1,7 @@
 mod ast;
 mod cfg;
 pub mod error;
+mod interpreter;
 mod lexer;
 mod parser;
 mod token;
