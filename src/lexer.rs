@@ -1,9 +1,9 @@
 use std::iter::Peekable;
 use std::str::CharIndices;
 
-use crate::error::AlphaContext;
 use crate::error::KindContext;
 use crate::error::Located;
+use crate::error::LocationContext;
 use crate::token::{Token, TokenKind};
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -20,7 +20,7 @@ impl KindContext for Error {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Lexer<'src> {
     // Stores a reference to the original source code
     source: &'src str,
@@ -43,6 +43,10 @@ impl<'src> Lexer<'src> {
             line: 1,
             is_at_eof: false,
         }
+    }
+
+    pub fn line(&self) -> usize {
+        self.line
     }
 
     fn make_token_range(&self, kind: TokenKind, start: usize, end: usize) -> Token<'src> {
@@ -158,7 +162,7 @@ impl<'src> Iterator for Lexer<'src> {
             '0'..='9' => self.integer(idx),
             'a'..='z' | 'A'..='Z' | '_' => self.ident_or_keyword(idx),
             c => {
-                let error = Error::UnexpectedCharacter(c).at(self.line, c);
+                let error = Error::UnexpectedCharacter(c).on(self.line).at(c);
                 return Some(Err(error));
             }
         };
@@ -170,7 +174,6 @@ impl<'src> Iterator for Lexer<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Site;
     use rstest::rstest;
 
     #[rstest]
@@ -401,7 +404,7 @@ mod tests {
         let Error::UnexpectedCharacter(c) = error.error;
         assert_eq!(c.to_string(), source);
         assert_eq!(error.line(), 1);
-        assert_eq!(error.site(), &Site::Lexeme(source.to_owned()));
+        assert_eq!(error.site(), Some(source));
         assert_eq!(
             lexer.next().map(Result::unwrap),
             Some(Token::new("", TokenKind::EOF, 1))

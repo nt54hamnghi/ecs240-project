@@ -164,12 +164,13 @@ Analysis}~\cite{moller-schwartzbach-spa}.
 
 \begin{Verbatim}[fontsize=\footnotesize,baselinestretch=0.95]
 <prog>           ::= <stmt>*
-<stmt>           ::= <block-stmt> | <func-stmt>
-<block>          ::= "{" <block-stmt>* "}"
-<block-stmt>     ::= <let-stmt> | <assign-stmt> | <if-stmt>
+<stmt>           ::= <let-stmt> | <func-stmt>
+<block-stmt>     ::= "{" <item-stmt>* "}"
+<item-stmt>      ::= <let-stmt> | <assign-stmt> | <if-stmt>
                   | <loop-stmt> | <break-stmt> | <return-stmt>
                   | <expr-stmt>
-<let-stmt>       ::= "let" IDENT (("," IDENT)* | "=" <expr>) ";"
+<let-stmt>       ::= "let" IDENT ("," IDENT)* ";"
+                  | "let" IDENT "=" <expr> ";"
 <assign-stmt>    ::= IDENT "=" <expr> ";"
 <if-stmt>        ::= "if" "(" <expr> ")" <block> ("else" <block>)?
 <loop-stmt>      ::= "loop" <block>

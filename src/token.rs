@@ -1,3 +1,5 @@
+use std::fmt;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Token<'src> {
     pub lexeme: &'src str,
@@ -70,4 +72,44 @@ pub enum TokenKind {
     /// End of input.
     #[allow(clippy::upper_case_acronyms)]
     EOF,
+}
+
+impl fmt::Display for TokenKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let label = match self {
+            Self::LeftParen => "'('",
+            Self::RightParen => "')'",
+            Self::LeftBrace => "'{'",
+            Self::RightBrace => "'}'",
+            Self::Comma => "','",
+            Self::Semicolon => "';'",
+            Self::Plus => "'+'",
+            Self::Minus => "'-'",
+            Self::Star => "'*'",
+            Self::Slash => "'/'",
+            Self::Bang => "'!'",
+            Self::Ampersand => "'&'",
+            Self::Pipe => "'|'",
+            Self::Equal => "'='",
+            Self::EqualEqual => "'=='",
+            Self::BangEqual => "'!='",
+            Self::Greater => "'>'",
+            Self::GreaterEqual => "'>='",
+            Self::Less => "'<'",
+            Self::LessEqual => "'<='",
+            Self::Let => "'let'",
+            Self::If => "'if'",
+            Self::Else => "'else'",
+            Self::Loop => "'loop'",
+            Self::Break => "'break'",
+            Self::Fun => "'fun'",
+            Self::Return => "'return'",
+            Self::Ident => "identifier",
+            Self::Integer => "integer",
+            Self::True => "'true'",
+            Self::False => "'false'",
+            Self::EOF => "end of input",
+        };
+        f.pad(label)
+    }
 }
