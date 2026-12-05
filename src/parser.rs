@@ -161,15 +161,14 @@ impl<'src> Parser<'src> {
         let Some(token) = self.peek().transpose()? else {
             return Err(self.eof_error());
         };
-        let res = match token.kind {
-            TokenKind::Fun => self.fun_stmt(),
-            TokenKind::Let => self.let_stmt(),
+        let (res, ctx) = match token.kind {
+            TokenKind::Fun => (self.fun_stmt(), "in function declaration"),
+            TokenKind::Let => (self.let_stmt(), "in 'let' statement"),
             _ => {
                 self.lexer.next();
                 return Err(self.syntax_error("only 'let' or 'fun' are allowed as top-level items"));
             }
         };
-        let ctx = format!("while parsing {} statement", token.kind);
         res.map_err(|err| err.with(ctx))
     }
 
@@ -198,7 +197,6 @@ impl<'src> Parser<'src> {
         let Some(token) = self.peek().transpose()? else {
             return Err(self.eof_error());
         };
-        let mkmsg = |ctx| format!("while parsing {} statement", ctx);
         let res = match token.kind {
             TokenKind::Let => self.let_stmt(),
             TokenKind::If => self.if_stmt(),
@@ -206,16 +204,17 @@ impl<'src> Parser<'src> {
             TokenKind::Break => self.break_stmt(),
             TokenKind::Return => self.return_stmt(),
             TokenKind::Ident => {
-                let ctx = mkmsg("assignment or expression".to_owned());
-                return self.assign_stmt().map_err(|err| err.with(ctx));
+                return self
+                    .assign_stmt()
+                    .map_err(|err| err.with("in assignment or expression statement"));
             }
             _ => {
-                let ctx = mkmsg("expression".to_owned());
-                return self.expr_stmt().map_err(|err| err.with(ctx));
+                return self
+                    .expr_stmt()
+                    .map_err(|err| err.with("in expression statement"));
             }
         };
-        let ctx = mkmsg(token.kind.to_string());
-        res.map_err(|err| err.with(ctx))
+        res.map_err(|err| err.with(format!("in {} statement", token.kind)))
     }
 
     // <expr-stmt> ::= <expr> ";"
@@ -348,7 +347,7 @@ impl<'src> Parser<'src> {
 
     // <expr> ::= <or>
     fn expr(&mut self) -> Result<Expr> {
-        self.expr_bp(0)
+        self.expr_bp(0).map_err(|err| err.with("in expression"))
     }
 
     // Pratt binding powers encode these precedence rules.
@@ -760,7 +759,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "[line 1] SyntaxError: expected ')', found end of input",
+            "[line 1] SyntaxError: expected ')', found end of input (in expression)",
         );
     }
 
@@ -775,7 +774,9 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            format!("[line {line}] SyntaxError: expected an expression, found {found}")
+            format!(
+                "[line {line}] SyntaxError: expected an expression, found {found} (in expression)"
+            )
         );
     }
 
@@ -942,15 +943,15 @@ mod tests {
     #[case::missing_closing_brace("{", "expected '}', found end of input")]
     #[case::invalid_statement_start(
         "{ ; }",
-        "expected an expression, found ';' (while parsing expression statement)"
+        "expected an expression, found ';' (in expression statement)"
     )]
     #[case::missing_operand(
         "{ 1 + ; }",
-        "expected an expression, found ';' (while parsing expression statement)"
+        "expected an expression, found ';' (in expression statement)"
     )]
     #[case::missing_operand_at_eof(
         "{ 1 +",
-        "expected an expression, found end of input (while parsing expression statement)"
+        "expected an expression, found end of input (in expression statement)"
     )]
     fn reports_malformed_block(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
@@ -1044,7 +1045,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            format!("[line 1] SyntaxError: {message} (while parsing {context})")
+            format!("[line 1] SyntaxError: {message} (in {context})")
         );
     }
 
@@ -1302,7 +1303,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            format!("[line 1] SyntaxError: {message}")
+            format!("[line 1] SyntaxError: {message} (in expression)")
         );
     }
 }
