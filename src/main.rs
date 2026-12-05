@@ -9,6 +9,12 @@ use cli::{Cli, Command};
 mod cli;
 
 fn main() -> color_eyre::Result<()> {
+    let show_debug_details = cfg!(debug_assertions);
+    color_eyre::config::HookBuilder::new()
+        .display_location_section(show_debug_details)
+        .display_env_section(show_debug_details)
+        .install()?;
+
     let args = Cli::parse();
     match args.command {
         Command::Check { path } => check(&path),
@@ -51,7 +57,7 @@ fn repl() -> color_eyre::Result<()> {
         }
 
         if let Err(err) = run(input) {
-            eprintln!("{err}");
+            eprintln!("{err:?}");
             continue;
         }
     }

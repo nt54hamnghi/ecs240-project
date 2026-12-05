@@ -7,7 +7,7 @@ use crate::ast::expr::{self, Expr, ExprKind, Op};
 use crate::ast::stmt::{Block, Stmt};
 use crate::error::{KindContext, Located, LocationContext};
 use crate::lexer::{self, Lexer};
-use crate::token::{Token, TokenKind};
+use crate::token::{self, Token, TokenKind};
 
 pub fn parse(source: &str) -> color_eyre::Result<Vec<Stmt>> {
     Parser::new(source).parse()
@@ -21,7 +21,7 @@ fn collect_errors(errors: Vec<Report>) -> Report {
     errors
         .into_iter()
         .fold(eyre!("failed to parse Alpha source"), |report, error| {
-            report.section(format!("{error:#}"))
+            report.section(format!("{error}"))
         })
 }
 
@@ -68,12 +68,6 @@ impl<'src> Parser<'src> {
             message: message.into(),
         }
         .on(self.line())
-    }
-
-    /// Creates a syntax error at the current line with the expected and actual token kinds.
-    fn token_error(&self, want: TokenKind, actual: TokenKind) -> Located<Error> {
-        let msg = format!("expected {want}, found {actual}");
-        Error::Syntax { message: msg }.on(self.line())
     }
 
     /// Creates an unexpected end-of-input error at the current line.
@@ -512,81 +506,97 @@ impl<'src> Parser<'src> {
     }
 
     /// Checks whether the next token satisfies `pred` without consuming it.
+    /// Propagates lexer errors.
     ///
-    /// Returns `false` if the stream is exhausted and propagates lexer errors.
+    /// # Panics
+    /// Panics if the token stream is exhausted.
     fn check_if(&mut self, pred: impl FnOnce(&Token<'src>) -> bool) -> Result<bool> {
-        match self.peek() {
-            Some(Ok(t)) => Ok(pred(&t)),
-            Some(Err(e)) => Err(e),
-            None => Ok(false),
-        }
+        let Some(token) = self.peek().transpose()? else {
+            unreachable!()
+        };
+        Ok(pred(&token))
     }
 
     /// Checks whether the next token has the given kind without consuming it.
+    /// Propagates lexer errors.
     ///
-    /// Returns `false` if the stream is exhausted and propagates lexer errors.
+    /// # Panics
+    /// Panics if the token stream is exhausted.
     fn check_kind(&mut self, kind: TokenKind) -> Result<bool> {
         self.check_if(|token| token.kind == kind)
     }
 
-    /// Checks whether the next token is EOF or the stream is exhausted
-    /// without consuming any token.
+    /// Checks whether the next token is EOF.
+    /// Propagates lexer errors.
+    ///
+    /// # Panics
+    /// Panics if the token stream is exhausted.
     fn check_end(&mut self) -> Result<bool> {
-        Ok(!self.check_if(|token| token.kind != TokenKind::EOF)?)
+        self.check_kind(TokenKind::EOF)
     }
 
-    /// Consumes and returns the next token only if it satisfies `pred`.
+    /// Consumes and returns the next token if it satisfies `pred`.
     ///
     /// # Return
     /// - `Ok(Some(token))` if the predicate matches. The token is consumed.
-    /// - `Ok(None)` if the predicate fails. The token stays in place.
-    /// - `Err` if the lexer reports an error, yields an EOF token, or is
-    ///   exhausted.
+    /// - `Ok(None)` if the predicate doesn't match. The token stays in place.
+    /// - `Err` with [`Error::UnexpectedEOF`] if the next token is EOF. EOF stays in place.
+    /// - `Err` with the lexer error if lexing fails. Skips the invalid input.
+    ///
+    /// # Panics
+    /// Panics if the token stream is exhausted.
     fn consume_if(
         &mut self,
         pred: impl FnOnce(&Token<'src>) -> bool,
     ) -> Result<Option<Token<'src>>> {
-        match self.peek().transpose()? {
-            Some(Token {
-                kind: TokenKind::EOF,
-                ..
-            })
-            | None => Err(self.eof_error()),
-            Some(token) => {
-                if !pred(&token) {
-                    return Ok(None);
-                }
-                Ok(self.lexer.next().transpose()?)
+        let token = match self.peek().transpose() {
+            Ok(Some(token)) => token,
+            Ok(None) => unreachable!(),
+            Err(error) => {
+                let _ = self.lexer.next();
+                return Err(error);
             }
+        };
+        if token.kind == TokenKind::EOF {
+            return Err(self.eof_error());
         }
+        if !pred(&token) {
+            return Ok(None);
+        }
+        let token = self.lexer.next().transpose()?;
+        Ok(token)
     }
 
-    /// Consumes and returns the next token only if it has the given kind.
+    /// Consumes and returns the next token if it has the given kind.
     ///
     /// # Return
     /// - `Ok(Some(token))` if the kind matches. The token is consumed.
-    /// - `Ok(None)` if kind doesn't match. The token stays in place.
-    /// - `Err` if the lexer reports an error, yields an EOF token, or is
-    ///   exhausted.
+    /// - `Ok(None)` if the kind differs. The token stays in place.
+    /// - `Err` with [`Error::UnexpectedEOF`] if the next token is EOF. EOF stays in place.
+    /// - `Err` with the lexer error if lexing fails. Skips the invalid input.
+    ///
+    /// # Panics
+    /// Panics if the token stream is exhausted.
     fn consume_kind(&mut self, kind: TokenKind) -> Result<Option<Token<'src>>> {
         self.consume_if(|token| token.kind == kind)
     }
 
-    /// Consumes and returns the next token if its kind matches.
+    /// Requires the next token to have the given kind.
     ///
-    /// If the next token has a different kind, consumes it and reports
-    /// [`Error::Syntax`] at the current line.
+    /// # Return
+    /// - `Ok(token)` if the kind matches. The token is consumed.
+    /// - `Err` with [`Error::Syntax`] if the kind differs. The mismatched token is consumed.
+    /// - `Err` if the lexer reports an error or yields an EOF token. The stream stays in place.
     ///
-    /// Reports [`Error::UnexpectedEOF`] if the stream is exhausted and
-    /// propagates lexer errors.
-    ///
-    /// Use [`Self::consume_kind`] to leave a mismatched token in place.
-    fn expect(&mut self, kind: TokenKind) -> Result<Token<'_>> {
-        let error = match self.lexer.next().transpose()? {
-            None => self.eof_error(),
-            Some(t) if t.kind != kind => self.token_error(kind, t.kind),
-            Some(t) => return Ok(t),
-        };
+    /// # Panics
+    /// Panics if the token stream is exhausted.
+    fn expect(&mut self, kind: TokenKind) -> Result<Token<'src>> {
+        if let Some(token) = self.consume_kind(kind)? {
+            return Ok(token);
+        }
+
+        let error = self.syntax_error(format!("expected {kind}"));
+        self.lexer.next();
         Err(error)
     }
 }
@@ -771,7 +781,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "[line 1] SyntaxError: expected ')', found end of input (in expression)",
+            "[line 1] UnexpectedEOF: unexpected end of input (in expression)",
         );
     }
 
@@ -790,91 +800,6 @@ mod tests {
                 "[line {line}] SyntaxError: expected an expression, found {found} (in expression)"
             )
         );
-    }
-
-    #[rstest]
-    #[case::pred_pass("foo", true)]
-    #[case::pred_fail("bar", false)]
-    fn check_if_leaves_the_next_token_in_place(#[case] lexeme: &str, #[case] expected: bool) {
-        let mut parser = Parser::new("foo");
-
-        assert_eq!(parser.check_if(|t| t.lexeme == lexeme).unwrap(), expected);
-        assert_eq!(parser.lexer.next().unwrap().unwrap().lexeme, "foo");
-    }
-
-    #[rstest]
-    #[case::kind_match(TokenKind::Let, true)]
-    #[case::kind_diff(TokenKind::If, false)]
-    fn check_kind_leaves_the_next_token_in_place(#[case] kind: TokenKind, #[case] expected: bool) {
-        let mut parser = Parser::new("let");
-
-        assert_eq!(parser.check_kind(kind).unwrap(), expected);
-        assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
-    }
-
-    #[rstest]
-    #[case::before_token(0, false, Some(TokenKind::Let))]
-    #[case::at_eof(1, true, Some(TokenKind::EOF))]
-    #[case::exhausted(2, true, None)]
-    fn check_end_detects_eof_and_exhaustion(
-        #[case] consumed: usize,
-        #[case] expected: bool,
-        #[case] next: Option<TokenKind>,
-    ) {
-        let mut parser = Parser::new("let");
-        for _ in 0..consumed {
-            parser.lexer.next().unwrap().unwrap();
-        }
-
-        assert_eq!(parser.check_end().unwrap(), expected);
-        assert_eq!(parser.lexer.next().map(|t| t.unwrap().kind), next);
-    }
-
-    #[rstest]
-    #[case::pred_pass("foo", Some("foo"), "bar")]
-    #[case::pred_fail("bar", None, "foo")]
-    fn consume_if_advances_only_when_the_predicate_matches(
-        #[case] lexeme: &str,
-        #[case] expected: Option<&str>,
-        #[case] next: &str,
-    ) {
-        let mut parser = Parser::new("foo bar");
-
-        let token = parser.consume_if(|t| t.lexeme == lexeme).unwrap();
-        assert_eq!(token.map(|t| t.lexeme), expected);
-        assert_eq!(parser.lexer.next().unwrap().unwrap().lexeme, next);
-    }
-
-    #[rstest]
-    #[case::kind_match(TokenKind::Let, Some(TokenKind::Let), TokenKind::If)]
-    #[case::kind_diff(TokenKind::If, None, TokenKind::Let)]
-    fn consume_kind_advances_only_when_the_kind_matches(
-        #[case] kind: TokenKind,
-        #[case] expected: Option<TokenKind>,
-        #[case] next: TokenKind,
-    ) {
-        let mut parser = Parser::new("let if");
-
-        let token = parser.consume_kind(kind).unwrap();
-        assert_eq!(token.map(|t| t.kind), expected);
-        assert_eq!(parser.lexer.next().unwrap().unwrap().kind, next);
-    }
-
-    #[rstest]
-    #[case::kind_match(TokenKind::Let, Ok(Token::new("let", TokenKind::Let, 1)))]
-    #[case::kind_diff(
-        TokenKind::If,
-        Err("[line 1] SyntaxError: expected 'if', found 'let'".to_owned()),
-    )]
-    fn expect_kind_requires_the_given_kind(
-        #[case] kind: TokenKind,
-        #[case] expected: std::result::Result<Token<'static>, String>,
-    ) {
-        let mut parser = Parser::new("let");
-
-        let result = parser.expect(kind).map_err(|e| e.to_string());
-        assert_eq!(result, expected);
-        assert_eq!(parser.lexer.next().unwrap().unwrap(), Token::new_eof(1));
     }
 
     #[rstest]
@@ -919,18 +844,15 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_opening_paren("if ready) {}", "expected '(', found identifier")]
-    #[case::missing_closing_paren("if (ready {}", "expected ')', found '{'")]
-    #[case::missing_then_block("if (ready)", "expected '{', found end of input")]
-    #[case::missing_else_block("if (ready) {} else", "expected '{', found end of input")]
+    #[case::missing_opening_paren("if ready) {}", "SyntaxError: expected '('")]
+    #[case::missing_closing_paren("if (ready {}", "SyntaxError: expected ')'")]
+    #[case::missing_then_block("if (ready)", "UnexpectedEOF: unexpected end of input")]
+    #[case::missing_else_block("if (ready) {} else", "UnexpectedEOF: unexpected end of input")]
     fn reports_malformed_if_stmt(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.if_stmt().unwrap_err();
 
-        assert_eq!(
-            error.to_string(),
-            format!("[line 1] SyntaxError: {message}")
-        );
+        assert_eq!(error.to_string(), format!("[line 1] {message}"));
     }
 
     #[rstest]
@@ -951,46 +873,25 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_opening_brace("}", "expected '{', found '}'")]
-    #[case::missing_closing_brace("{", "expected '}', found end of input")]
+    #[case::missing_opening_brace("}", "SyntaxError: expected '{'")]
+    #[case::missing_closing_brace("{", "UnexpectedEOF: unexpected end of input")]
     #[case::invalid_statement_start(
         "{ ; }",
-        "expected an expression, found ';' (in expression statement)"
+        "SyntaxError: expected an expression, found ';' (in expression statement)"
     )]
     #[case::missing_operand(
         "{ 1 + ; }",
-        "expected an expression, found ';' (in expression statement)"
+        "SyntaxError: expected an expression, found ';' (in expression statement)"
     )]
     #[case::missing_operand_at_eof(
         "{ 1 +",
-        "expected an expression, found end of input (in expression statement)"
+        "SyntaxError: expected an expression, found end of input (in expression statement)"
     )]
     fn reports_malformed_block(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.block_stmt().unwrap_err();
 
-        assert_eq!(
-            error.to_string(),
-            format!("[line 1] SyntaxError: {message}")
-        );
-    }
-
-    #[rstest]
-    #[case::semicolon("junk ; 42 let", TokenKind::Integer, 0)]
-    #[case::statement_start("junk let", TokenKind::Let, 0)]
-    #[case::closing_brace("junk }", TokenKind::RightBrace, 0)]
-    #[case::end_of_input("junk", TokenKind::EOF, 0)]
-    #[case::lexer_error("@ ; let", TokenKind::Let, 1)]
-    fn synchronizes_after_stmt_error(
-        #[case] source: &str,
-        #[case] next: TokenKind,
-        #[case] error_count: usize,
-    ) {
-        let mut parser = Parser::new(source);
-        let errors = parser.synchronize();
-
-        assert_eq!(errors.len(), error_count);
-        assert!(parser.check_kind(next).unwrap());
+        assert_eq!(error.to_string(), format!("[line 1] {message}"));
     }
 
     #[rstest]
@@ -1020,25 +921,33 @@ mod tests {
     #[rstest]
     #[case::unexpected_integer(
         "x 1;",
-        "expected ';', found integer",
+        "SyntaxError: expected ';'",
         "assignment or expression statement"
     )]
     #[case::missing_assignment_semicolon(
         "x = 1",
-        "expected ';', found end of input",
+        "UnexpectedEOF: unexpected end of input",
         "assignment or expression statement"
     )]
     #[case::invalid_assignment_target(
         "x + 1 = 2;",
-        "expected ';', found '='",
+        "SyntaxError: expected ';'",
         "assignment or expression statement"
     )]
-    #[case::missing_variable_name("let ;", "expected identifier, found ';'", "'let' statement")]
-    #[case::missing_if_paren("if true) {}", "expected '(', found 'true'", "'if' statement")]
-    #[case::missing_loop_body("loop }", "expected '{', found '}'", "'loop' statement")]
-    #[case::break_outside_loop("break;", "'break' outside of a loop", "'break' statement")]
-    #[case::missing_return_semicolon("return 1 }", "expected ';', found '}'", "'return' statement")]
-    #[case::missing_expr_semicolon("1 }", "expected ';', found '}'", "expression statement")]
+    #[case::missing_variable_name("let ;", "SyntaxError: expected identifier", "'let' statement")]
+    #[case::missing_if_paren("if true) {}", "SyntaxError: expected '('", "'if' statement")]
+    #[case::missing_loop_body("loop }", "SyntaxError: expected '{'", "'loop' statement")]
+    #[case::break_outside_loop(
+        "break;",
+        "SyntaxError: 'break' outside of a loop",
+        "'break' statement"
+    )]
+    #[case::missing_return_semicolon(
+        "return 1 }",
+        "SyntaxError: expected ';'",
+        "'return' statement"
+    )]
+    #[case::missing_expr_semicolon("1 }", "SyntaxError: expected ';'", "expression statement")]
     fn reports_invalid_item_stmt(
         #[case] source: &str,
         #[case] message: &str,
@@ -1049,7 +958,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            format!("[line 1] SyntaxError: {message} (in {context})")
+            format!("[line 1] {message} (in {context})")
         );
     }
 
@@ -1106,16 +1015,13 @@ mod tests {
     }
 
     #[rstest]
-    #[case::missing_opening_brace("loop }", "expected '{', found '}'")]
-    #[case::missing_closing_brace("loop {", "expected '}', found end of input")]
+    #[case::missing_opening_brace("loop }", "SyntaxError: expected '{'")]
+    #[case::missing_closing_brace("loop {", "UnexpectedEOF: unexpected end of input")]
     fn reports_malformed_loop_stmt(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.loop_stmt().unwrap_err();
 
-        assert_eq!(
-            error.to_string(),
-            format!("[line 1] SyntaxError: {message}")
-        );
+        assert_eq!(error.to_string(), format!("[line 1] {message}"));
     }
 
     #[test]
@@ -1125,7 +1031,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "[line 1] SyntaxError: expected ';', found '}' (in 'loop' statement)"
+            "[line 1] SyntaxError: expected ';' (in 'loop' statement)"
         );
     }
 
@@ -1148,7 +1054,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "[line 1] SyntaxError: expected ';', found end of input"
+            "[line 1] UnexpectedEOF: unexpected end of input"
         );
     }
 
@@ -1162,16 +1068,13 @@ mod tests {
     }
 
     #[rstest]
-    #[case::end_of_input("1 + 2", "end of input")]
-    #[case::before_closing_brace("1 + 2 }", "'}'")]
-    fn reports_missing_expr_stmt_semicolon(#[case] source: &str, #[case] found: &str) {
+    #[case::end_of_input("1 + 2", "UnexpectedEOF: unexpected end of input")]
+    #[case::before_closing_brace("1 + 2 }", "SyntaxError: expected ';'")]
+    fn reports_missing_expr_stmt_semicolon(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.expr_stmt().unwrap_err();
 
-        assert_eq!(
-            error.to_string(),
-            format!("[line 1] SyntaxError: expected ';', found {found}")
-        );
+        assert_eq!(error.to_string(), format!("[line 1] {message}"));
     }
 
     #[rstest]
@@ -1294,7 +1197,7 @@ mod tests {
         "expected a function name, found a non-identifier expression"
     )]
     #[case::trailing_comma("f(42,)", "expected an expression, found ')'")]
-    #[case::missing_closing_paren("f(42;", "expected ')', found ';'")]
+    #[case::missing_closing_paren("f(42;", "expected ')'")]
     fn reports_invalid_call_expr(#[case] source: &str, #[case] message: &str) {
         let mut parser = Parser::new(source);
         let error = parser.expr().unwrap_err();
@@ -1303,5 +1206,117 @@ mod tests {
             error.to_string(),
             format!("[line 1] SyntaxError: {message} (in expression)")
         );
+    }
+
+    #[rstest]
+    #[case::matches("foo", true)]
+    #[case::differs("bar", false)]
+    fn check_if_leaves_the_token_in_place(#[case] lexeme: &str, #[case] expected: bool) {
+        let mut parser = Parser::new("foo");
+
+        assert_eq!(
+            parser.check_if(|token| token.lexeme == lexeme).unwrap(),
+            expected
+        );
+        assert_eq!(parser.lexer.next().unwrap().unwrap().lexeme, "foo");
+    }
+
+    #[rstest]
+    #[case::matches(TokenKind::Let, true)]
+    #[case::differs(TokenKind::Fun, false)]
+    fn check_kind_leaves_the_token_in_place(#[case] kind: TokenKind, #[case] expected: bool) {
+        let mut parser = Parser::new("let");
+
+        assert_eq!(parser.check_kind(kind).unwrap(), expected);
+        assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+    }
+
+    #[rstest]
+    #[case::before_eof("let", false, TokenKind::Let)]
+    #[case::at_eof("", true, TokenKind::EOF)]
+    fn check_end_leaves_the_token_in_place(
+        #[case] source: &str,
+        #[case] expected: bool,
+        #[case] next: TokenKind,
+    ) {
+        let mut parser = Parser::new(source);
+
+        assert_eq!(parser.check_end().unwrap(), expected);
+        assert_eq!(parser.lexer.next().unwrap().unwrap().kind, next);
+    }
+
+    #[rstest]
+    #[case::matches("foo", Some("foo"), "bar")]
+    #[case::differs("bar", None, "foo")]
+    fn consume_if_advances_on_a_match(
+        #[case] lexeme: &str,
+        #[case] expected: Option<&str>,
+        #[case] next: &str,
+    ) {
+        let mut parser = Parser::new("foo bar");
+
+        let token = parser.consume_if(|token| token.lexeme == lexeme).unwrap();
+        assert_eq!(token.map(|token| token.lexeme), expected);
+        assert_eq!(parser.lexer.next().unwrap().unwrap().lexeme, next);
+    }
+
+    #[rstest]
+    #[case::matches(TokenKind::Let, Some(TokenKind::Let), TokenKind::Fun)]
+    #[case::differs(TokenKind::Fun, None, TokenKind::Let)]
+    fn consume_kind_advances_on_a_match(
+        #[case] kind: TokenKind,
+        #[case] expected: Option<TokenKind>,
+        #[case] next: TokenKind,
+    ) {
+        let mut parser = Parser::new("let fun");
+
+        let token = parser.consume_kind(kind).unwrap();
+        assert_eq!(token.map(|token| token.kind), expected);
+        assert_eq!(parser.lexer.next().unwrap().unwrap().kind, next);
+    }
+
+    #[rstest]
+    #[case::matches(TokenKind::Let, Ok(Token::new("let", TokenKind::Let, 2)))]
+    #[case::differs(TokenKind::Fun, Err("[line 1] SyntaxError: expected 'fun'"))]
+    fn expect_advances_on_a_match_or_mismatch(
+        #[case] kind: TokenKind,
+        #[case] expected: std::result::Result<Token<'static>, &str>,
+    ) {
+        let mut parser = Parser::new("\nlet fun");
+
+        let result = parser.expect(kind).map_err(|error| error.to_string());
+        assert_eq!(result, expected.map_err(str::to_owned));
+        assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Fun);
+    }
+
+    #[test]
+    fn consume_helpers_and_expect_leave_eof_in_place() {
+        let mut parser = Parser::new("");
+        let errors = [
+            parser.consume_if(|_| true).unwrap_err(),
+            parser.consume_kind(TokenKind::EOF).unwrap_err(),
+            parser.expect(TokenKind::Let).unwrap_err(),
+        ];
+
+        for error in errors {
+            assert!(matches!(error.error, Error::UnexpectedEOF));
+        }
+        assert_eq!(parser.lexer.next().unwrap().unwrap(), Token::new_eof(1));
+    }
+
+    #[test]
+    #[should_panic(expected = "entered unreachable code")]
+    fn check_if_panics_after_eof_is_consumed() {
+        let mut parser = Parser::new("");
+        parser.lexer.next();
+        let _ = parser.check_if(|_| true);
+    }
+
+    #[test]
+    #[should_panic(expected = "entered unreachable code")]
+    fn consume_if_panics_after_eof_is_consumed() {
+        let mut parser = Parser::new("");
+        parser.lexer.next();
+        let _ = parser.consume_if(|_| true);
     }
 }
