@@ -707,206 +707,956 @@ mod tests {
     use crate::error::Located;
     use rstest::rstest;
 
-    #[rstest]
-    #[case::integer("42", Expr::new_integer(42))]
-    #[case::true_literal("true", Expr::new_bool(true))]
-    #[case::false_literal("false", Expr::new_bool(false))]
-    #[case::ident("item", Expr::new_ident("item"))]
-    #[case::grouped_integer("(42)", Expr::new_integer(42))]
-    #[case::grouped_true("(true)", Expr::new_bool(true))]
-    #[case::grouped_false("(false)", Expr::new_bool(false))]
-    #[case::grouped_ident("(item)", Expr::new_ident("item"))]
-    fn parses_primary_expr(#[case] source: &str, #[case] expected: Expr) {
-        let mut parser = Parser::new(source);
+    mod expr {
+        use super::*;
 
-        assert_eq!(parser.expr().unwrap(), expected);
+        #[rstest]
+        #[case::integer("42", Expr::new_integer(42))]
+        #[case::true_literal("true", Expr::new_bool(true))]
+        #[case::false_literal("false", Expr::new_bool(false))]
+        #[case::ident("item", Expr::new_ident("item"))]
+        #[case::grouped_integer("(42)", Expr::new_integer(42))]
+        #[case::grouped_true("(true)", Expr::new_bool(true))]
+        #[case::grouped_false("(false)", Expr::new_bool(false))]
+        #[case::grouped_ident("(item)", Expr::new_ident("item"))]
+        fn parses_primary_expr(#[case] source: &str, #[case] expected: Expr) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.expr().unwrap(), expected);
+        }
+
+        #[rstest]
+        #[case::negation("-a", Op::Neg)]
+        #[case::logical_not("!a", Op::Not)]
+        fn parses_unary_expr(#[case] source: &str, #[case] op: Op) {
+            let mut parser = Parser::new(source);
+            let expected = Expr::new_unary(op, Expr::new_ident("a"));
+
+            assert_eq!(parser.expr().unwrap(), expected);
+        }
+
+        #[rstest]
+        #[case::add("a + b", Op::Add)]
+        #[case::subtract("a - b", Op::Sub)]
+        #[case::multiply("a * b", Op::Mul)]
+        #[case::divide("a / b", Op::Div)]
+        #[case::equal("a == b", Op::Eq)]
+        #[case::not_equal("a != b", Op::Ne)]
+        #[case::greater("a > b", Op::Gt)]
+        #[case::greater_equal("a >= b", Op::Ge)]
+        #[case::less("a < b", Op::Lt)]
+        #[case::less_equal("a <= b", Op::Le)]
+        #[case::and("a & b", Op::And)]
+        #[case::or("a | b", Op::Or)]
+        fn parses_binary_expr(#[case] source: &str, #[case] op: Op) {
+            let mut parser = Parser::new(source);
+            let expected = Expr::new_binary(Expr::new_ident("a"), op, Expr::new_ident("b"));
+
+            assert_eq!(parser.expr().unwrap(), expected);
+        }
+
+        #[rstest]
+        #[case::add("a + b + c", Op::Add)]
+        #[case::subtract("a - b - c", Op::Sub)]
+        #[case::multiply("a * b * c", Op::Mul)]
+        #[case::divide("a / b / c", Op::Div)]
+        #[case::equal("a == b == c", Op::Eq)]
+        #[case::not_equal("a != b != c", Op::Ne)]
+        #[case::greater("a > b > c", Op::Gt)]
+        #[case::greater_equal("a >= b >= c", Op::Ge)]
+        #[case::less("a < b < c", Op::Lt)]
+        #[case::less_equal("a <= b <= c", Op::Le)]
+        #[case::and("a & b & c", Op::And)]
+        #[case::or("a | b | c", Op::Or)]
+        fn parses_binary_op_as_left_associative(#[case] source: &str, #[case] op: Op) {
+            let mut parser = Parser::new(source);
+            let expected = Expr::new_binary(
+                Expr::new_binary(Expr::new_ident("a"), op, Expr::new_ident("b")),
+                op,
+                Expr::new_ident("c"),
+            );
+
+            assert_eq!(parser.expr().unwrap(), expected);
+        }
+
+        #[rstest]
+        #[case::and_over_or("a | b & c", Op::Or, Op::And)]
+        #[case::equality_over_and("a & b == c", Op::And, Op::Eq)]
+        #[case::comparison_over_equality("a == b < c", Op::Eq, Op::Lt)]
+        #[case::addition_over_comparison("a < b + c", Op::Lt, Op::Add)]
+        #[case::multiplication_over_addition("a + b * c", Op::Add, Op::Mul)]
+        fn parses_binary_op_precedence(
+            #[case] source: &str,
+            #[case] outer_op: Op,
+            #[case] inner_op: Op,
+        ) {
+            let mut parser = Parser::new(source);
+            let expected = Expr::new_binary(
+                Expr::new_ident("a"),
+                outer_op,
+                Expr::new_binary(Expr::new_ident("b"), inner_op, Expr::new_ident("c")),
+            );
+
+            assert_eq!(parser.expr().unwrap(), expected);
+        }
+
+        #[test]
+        fn parses_composed_expr_with_grouping() {
+            let mut parser = Parser::new("-a * (b + c) / d");
+            let negated = Expr::new_unary(Op::Neg, Expr::new_ident("a"));
+            let sum = Expr::new_binary(Expr::new_ident("b"), Op::Add, Expr::new_ident("c"));
+            let product = Expr::new_binary(negated, Op::Mul, sum);
+            let expected = Expr::new_binary(product, Op::Div, Expr::new_ident("d"));
+
+            assert_eq!(parser.expr().unwrap(), expected);
+        }
+
+        #[test]
+        fn reports_missing_closing_paren() {
+            let mut parser = Parser::new("(42");
+            let error = parser.expr().unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 1] UnexpectedEOF: unexpected end of input (in expression)",
+            );
+        }
+
+        #[rstest]
+        #[case::invalid_start("\n=", 2, "'='")]
+        #[case::invalid_right_operand("1 + )", 1, "')'")]
+        #[case::missing_unary_operand("!)", 1, "')'")]
+        fn reports_invalid_expr(#[case] source: &str, #[case] line: usize, #[case] found: &str) {
+            let mut parser = Parser::new(source);
+            let error = parser.expr().unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "[line {line}] SyntaxError: expected an expression, found {found} (in expression)"
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::one_arg("42)", vec![Expr::new_integer(42)])]
+        #[case::multiple_args(
+            "1 + 2, true)",
+            vec![
+                Expr::new_binary(Expr::new_integer(1), Op::Add, Expr::new_integer(2)),
+                Expr::new_bool(true),
+            ],
+        )]
+        fn parses_args(#[case] source: &str, #[case] expected: Vec<Expr>) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.args().unwrap(), expected);
+            assert!(parser.check_kind(TokenKind::RightParen).unwrap());
+        }
+
+        #[rstest]
+        #[case::missing_first_arg(")")]
+        #[case::missing_arg_after_comma("1,)")]
+        fn reports_invalid_args(#[case] source: &str) {
+            let mut parser = Parser::new(source);
+
+            assert!(parser.args().is_err());
+        }
+
+        #[rstest]
+        #[case::no_args("f()", vec![])]
+        #[case::one_arg("f(42)", vec![Expr::new_integer(42)])]
+        #[case::multiple_args("f(42, true)", vec![Expr::new_integer(42), Expr::new_bool(true)])]
+        #[case::nested_call(
+            "f(g(42))",
+            vec![Expr::new_call("g".to_owned(), vec![Expr::new_integer(42)])],
+        )]
+        fn parses_call_expr(#[case] source: &str, #[case] args: Vec<Expr>) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.expr().unwrap(), Expr::new_call("f".to_owned(), args));
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::arithmetic("-f(42) + 1", Op::Neg, Op::Add, Expr::new_integer(1))]
+        #[case::boolean("!f(42) & true", Op::Not, Op::And, Expr::new_bool(true))]
+        fn call_expr_binds_tighter_than_unary_and_binary_ops(
+            #[case] source: &str,
+            #[case] unary: Op,
+            #[case] binary: Op,
+            #[case] rhs: Expr,
+        ) {
+            let mut parser = Parser::new(source);
+            let call = Expr::new_call("f".to_owned(), vec![Expr::new_integer(42)]);
+            let expected = Expr::new_binary(Expr::new_unary(unary, call), binary, rhs);
+
+            assert_eq!(parser.expr().unwrap(), expected);
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::non_identifier_callee(
+            "42(1)",
+            "expected a function name, found a non-identifier expression"
+        )]
+        #[case::trailing_comma("f(42,)", "expected an expression, found ')'")]
+        #[case::missing_closing_paren("f(42;", "expected ')'")]
+        fn reports_invalid_call_expr(#[case] source: &str, #[case] message: &str) {
+            let mut parser = Parser::new(source);
+            let error = parser.expr().unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                format!("[line 1] SyntaxError: {message} (in expression)")
+            );
+        }
     }
 
-    #[rstest]
-    #[case::negation("-a", Op::Neg)]
-    #[case::logical_not("!a", Op::Not)]
-    fn parses_unary_expr(#[case] source: &str, #[case] op: Op) {
-        let mut parser = Parser::new(source);
-        let expected = Expr::new_unary(op, Expr::new_ident("a"));
+    mod simple_stmt {
+        use super::*;
 
-        assert_eq!(parser.expr().unwrap(), expected);
+        #[rstest]
+        #[case::one_name("let x;", Stmt::new_let(vec!["x".to_owned()], None))]
+        #[case::initializer(
+            "let x = 1;",
+            Stmt::new_let(vec!["x".to_owned()], Some(Expr::new_integer(1)))
+        )]
+        #[case::multiple_names(
+            "let x, y, z;",
+            Stmt::new_let(vec!["x".to_owned(), "y".to_owned(), "z".to_owned()], None)
+        )]
+        fn let_stmt(#[case] source: &str, #[case] expected: Stmt) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.let_stmt().unwrap(), expected);
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::missing_name("let = 1;", "SyntaxError: expected identifier")]
+        #[case::missing_name_after_comma("let x, ;", "SyntaxError: expected identifier")]
+        #[case::missing_terminator("let x = 1", "UnexpectedEOF: unexpected end of input")]
+        #[case::missing_list_terminator("let x, y", "UnexpectedEOF: unexpected end of input")]
+        #[case::list_initializer("let x, y = 1;", "SyntaxError: expected ';'")]
+        #[case::unexpected_token(
+            "let x 1;",
+            "SyntaxError: expected ';', '=', or ',' after the variable name"
+        )]
+        fn let_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let error = parser.let_stmt().unwrap_err();
+
+            assert_eq!(error.to_string(), format!("[line 1] {expected}"));
+        }
+
+        #[rstest]
+        #[case::assign("x = 42;", Stmt::new_assign("x".to_owned(), Expr::new_integer(42)))]
+        #[case::ident("x;", Stmt::new_expr(Expr::new_ident("x")))]
+        #[case::call("f();", Stmt::new_expr(Expr::new_call("f".to_owned(), vec![])))]
+        fn assign_stmt(#[case] source: &str, #[case] expected: Stmt) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.assign_stmt().unwrap(), expected);
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::missing_value(
+            "x = ;",
+            "SyntaxError: expected an expression, found ';' (in expression)"
+        )]
+        #[case::missing_terminator("x = 1 }", "SyntaxError: expected ';'")]
+        #[case::invalid_target("x + 1 = 2;", "SyntaxError: expected ';'")]
+        fn assign_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let error = parser.assign_stmt().unwrap_err();
+
+            assert_eq!(error.to_string(), format!("[line 1] {expected}"));
+        }
+
+        #[test]
+        fn expr_stmt() {
+            let mut parser = Parser::new("1 + 2; }");
+            let expr = Expr::new_binary(Expr::new_integer(1), Op::Add, Expr::new_integer(2));
+
+            assert_eq!(parser.expr_stmt().unwrap(), Stmt::new_expr(expr));
+            assert!(parser.check_kind(TokenKind::RightBrace).unwrap());
+        }
+
+        #[rstest]
+        #[case::end_of_input("1 + 2", "UnexpectedEOF: unexpected end of input")]
+        #[case::before_closing_brace("1 + 2 }", "SyntaxError: expected ';'")]
+        fn expr_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let error = parser.expr_stmt().unwrap_err();
+
+            assert_eq!(error.to_string(), format!("[line 1] {expected}"));
+        }
     }
 
-    #[rstest]
-    #[case::add("a + b", Op::Add)]
-    #[case::subtract("a - b", Op::Sub)]
-    #[case::multiply("a * b", Op::Mul)]
-    #[case::divide("a / b", Op::Div)]
-    #[case::equal("a == b", Op::Eq)]
-    #[case::not_equal("a != b", Op::Ne)]
-    #[case::greater("a > b", Op::Gt)]
-    #[case::greater_equal("a >= b", Op::Ge)]
-    #[case::less("a < b", Op::Lt)]
-    #[case::less_equal("a <= b", Op::Le)]
-    #[case::and("a & b", Op::And)]
-    #[case::or("a | b", Op::Or)]
-    fn parses_binary_expr(#[case] source: &str, #[case] op: Op) {
-        let mut parser = Parser::new(source);
-        let expected = Expr::new_binary(Expr::new_ident("a"), op, Expr::new_ident("b"));
+    mod control_flow {
+        use super::*;
 
-        assert_eq!(parser.expr().unwrap(), expected);
+        #[rstest]
+        #[case::no_else(
+            "if (ready) { true; } }",
+            vec![Stmt::new_expr(true.into())],
+            None,
+            TokenKind::RightBrace
+        )]
+        #[case::with_else(
+            "if (ready) {} else { true; }",
+            vec![],
+            Some(vec![Stmt::new_expr(true.into())]),
+            TokenKind::EOF
+        )]
+        fn if_stmt(
+            #[case] source: &str,
+            #[case] then_block: Block,
+            #[case] else_block: Option<Block>,
+            #[case] next: TokenKind,
+        ) {
+            let mut parser = Parser::new(source);
+            let expected = Stmt::new_if(Expr::new_ident("ready"), then_block, else_block);
+
+            assert_eq!(parser.if_stmt().unwrap(), expected);
+            assert_eq!(parser.peek().unwrap().kind, next);
+        }
+
+        #[rstest]
+        #[case::missing_opening_paren(
+            "if ready) {}",
+            "SyntaxError: expected '(' (in 'if' statement)"
+        )]
+        #[case::missing_closing_paren(
+            "if (ready {}",
+            "SyntaxError: expected ')' (in 'if' statement)"
+        )]
+        #[case::missing_then_block("if (ready)", "UnexpectedEOF: unexpected end of input")]
+        #[case::missing_else_block("if (ready) {} else", "UnexpectedEOF: unexpected end of input")]
+        fn if_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let errors = parser.if_stmt().unwrap_err();
+
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].to_string(), format!("[line 1] {expected}"));
+        }
+
+        #[test]
+        fn if_branch_errors() {
+            let mut parser = Parser::new("if (true) {\nlet = 1;\n} else {\nreturn 1 + ;\n}");
+            let errors = parser.if_stmt().unwrap_err();
+            let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
+
+            assert_eq!(
+                messages,
+                [
+                    "[line 2] SyntaxError: expected identifier (in 'let' statement)",
+                    "[line 4] SyntaxError: expected an expression, found ';' (in 'return' statement)",
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::empty("loop {}", vec![])]
+        #[case::expression("loop { true; }", vec![Stmt::new_expr(true.into())])]
+        #[case::break_in_if(
+            "loop { if (true) { break; } }",
+            vec![Stmt::new_if(true.into(), vec![Stmt::new_break()], None)]
+        )]
+        #[case::nested(
+            "loop { loop { break; } break; }",
+            vec![Stmt::new_loop(vec![Stmt::new_break()]), Stmt::new_break()]
+        )]
+        fn loop_stmt(#[case] source: &str, #[case] body: Block) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.loop_stmt().unwrap(), Stmt::new_loop(body));
+            assert!(parser.check_end().unwrap());
+            assert!(!parser.in_loop);
+        }
+
+        #[rstest]
+        #[case::missing_opening_brace("loop }", "SyntaxError: expected '{'")]
+        #[case::missing_closing_brace("loop {", "UnexpectedEOF: unexpected end of input")]
+        #[case::missing_break_terminator(
+            "loop { break }",
+            "SyntaxError: expected ';' (in 'break' statement)"
+        )]
+        fn loop_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let errors = parser.loop_stmt().unwrap_err();
+
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].to_string(), format!("[line 1] {expected}"));
+            assert!(!parser.in_loop);
+        }
+
+        #[test]
+        fn break_stmt() {
+            let mut parser = Parser::new("break;");
+            parser.in_loop = true;
+
+            assert_eq!(parser.break_stmt().unwrap(), Stmt::new_break());
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::outside_loop("break;", false, "SyntaxError: 'break' outside of a loop")]
+        #[case::missing_terminator("break }", true, "SyntaxError: expected ';'")]
+        #[case::end_of_input("break", true, "UnexpectedEOF: unexpected end of input")]
+        fn break_error(#[case] source: &str, #[case] in_loop: bool, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            parser.in_loop = in_loop;
+            let error = parser.break_stmt().unwrap_err();
+
+            assert_eq!(error.to_string(), format!("[line 1] {expected}"));
+        }
+
+        #[rstest]
+        #[case::without_value("return;", Stmt::new_return(None))]
+        #[case::with_value("return 42;", Stmt::new_return(Some(Expr::new_integer(42))))]
+        fn return_stmt(#[case] source: &str, #[case] expected: Stmt) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.return_stmt().unwrap(), expected);
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::without_value("return", "UnexpectedEOF: unexpected end of input")]
+        #[case::with_value("return 42", "UnexpectedEOF: unexpected end of input")]
+        #[case::before_closing_brace("return 42 }", "SyntaxError: expected ';'")]
+        fn return_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let error = parser.return_stmt().unwrap_err();
+
+            assert_eq!(error.to_string(), format!("[line 1] {expected}"));
+        }
     }
 
-    #[rstest]
-    #[case::add("a + b + c", Op::Add)]
-    #[case::subtract("a - b - c", Op::Sub)]
-    #[case::multiply("a * b * c", Op::Mul)]
-    #[case::divide("a / b / c", Op::Div)]
-    #[case::equal("a == b == c", Op::Eq)]
-    #[case::not_equal("a != b != c", Op::Ne)]
-    #[case::greater("a > b > c", Op::Gt)]
-    #[case::greater_equal("a >= b >= c", Op::Ge)]
-    #[case::less("a < b < c", Op::Lt)]
-    #[case::less_equal("a <= b <= c", Op::Le)]
-    #[case::and("a & b & c", Op::And)]
-    #[case::or("a | b | c", Op::Or)]
-    fn parses_binary_op_as_left_associative(#[case] source: &str, #[case] op: Op) {
-        let mut parser = Parser::new(source);
-        let expected = Expr::new_binary(
-            Expr::new_binary(Expr::new_ident("a"), op, Expr::new_ident("b")),
-            op,
-            Expr::new_ident("c"),
-        );
+    mod fun_decl {
+        use super::*;
 
-        assert_eq!(parser.expr().unwrap(), expected);
+        #[rstest]
+        #[case::no_params("fun f() {}", &[], vec![])]
+        #[case::one_param("fun f(a) {}", &["a"], vec![])]
+        #[case::multiple_params("fun f(a, b) {}", &["a", "b"], vec![])]
+        #[case::with_body(
+            "fun f(a, b) { return b; }",
+            &["a", "b"],
+            vec![Stmt::new_return(Some(Expr::new_ident("b")))]
+        )]
+        fn fun_stmt(#[case] source: &str, #[case] params: &[&str], #[case] body: Block) {
+            let mut parser = Parser::new(source);
+            let params = params.iter().map(|name| (*name).to_owned()).collect();
+            let expected = Stmt::new_fun("f".to_owned(), params, body);
+
+            assert_eq!(parser.fun_stmt().unwrap(), expected);
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::missing_name(
+            "fun () {}",
+            "SyntaxError: expected identifier (in function declaration)"
+        )]
+        #[case::missing_opening_paren(
+            "fun f) {}",
+            "SyntaxError: expected '(' (in function declaration)"
+        )]
+        #[case::invalid_param(
+            "fun f(1) {}",
+            "SyntaxError: expected identifier (in function declaration)"
+        )]
+        #[case::trailing_comma(
+            "fun f(a,) {}",
+            "SyntaxError: expected identifier (in function declaration)"
+        )]
+        #[case::missing_closing_paren(
+            "fun f(a {}",
+            "SyntaxError: expected ')' (in function declaration)"
+        )]
+        #[case::wrong_closing_paren(
+            "fun f(a; {}",
+            "SyntaxError: expected ')' (in function declaration)"
+        )]
+        #[case::missing_body("fun f()", "UnexpectedEOF: unexpected end of input")]
+        #[case::invalid_body(
+            "fun f() { let = 1; }",
+            "SyntaxError: expected identifier (in 'let' statement)"
+        )]
+        fn fun_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let errors = parser.fun_stmt().unwrap_err();
+
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].to_string(), format!("[line 1] {expected}"));
+        }
+
+        #[rstest]
+        #[case::one("a) {", &["a"])]
+        #[case::multiple("a, b, c) {", &["a", "b", "c"])]
+        fn params(#[case] source: &str, #[case] expected: &[&str]) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.params().unwrap(), expected);
+            assert_eq!(parser.peek().unwrap().kind, TokenKind::LeftBrace);
+        }
+
+        #[rstest]
+        #[case::missing_first_param(")", "SyntaxError: expected identifier")]
+        #[case::invalid_param("1)", "SyntaxError: expected identifier")]
+        #[case::missing_param_after_comma("a,)", "SyntaxError: expected identifier")]
+        #[case::missing_comma("a b)", "SyntaxError: expected ')'")]
+        #[case::wrong_closing_paren("a {", "SyntaxError: expected ')'")]
+        fn param_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let error = parser.params().unwrap_err();
+
+            assert_eq!(error.to_string(), format!("[line 1] {expected}"));
+        }
     }
 
-    #[rstest]
-    #[case::and_over_or("a | b & c", Op::Or, Op::And)]
-    #[case::equality_over_and("a & b == c", Op::And, Op::Eq)]
-    #[case::comparison_over_equality("a == b < c", Op::Eq, Op::Lt)]
-    #[case::addition_over_comparison("a < b + c", Op::Lt, Op::Add)]
-    #[case::multiplication_over_addition("a + b * c", Op::Add, Op::Mul)]
-    fn parses_binary_op_precedence(
-        #[case] source: &str,
-        #[case] outer_op: Op,
-        #[case] inner_op: Op,
-    ) {
-        let mut parser = Parser::new(source);
-        let expected = Expr::new_binary(
-            Expr::new_ident("a"),
-            outer_op,
-            Expr::new_binary(Expr::new_ident("b"), inner_op, Expr::new_ident("c")),
-        );
+    mod block_dispatch {
+        use super::*;
 
-        assert_eq!(parser.expr().unwrap(), expected);
+        #[rstest]
+        #[case::empty("{}", vec![], TokenKind::EOF)]
+        #[case::multiple_items(
+            "{ let x; x = 1; return x; } }",
+            vec![
+                Stmt::new_let(vec!["x".to_owned()], None),
+                Stmt::new_assign("x".to_owned(), Expr::new_integer(1)),
+                Stmt::new_return(Some(Expr::new_ident("x"))),
+            ],
+            TokenKind::RightBrace
+        )]
+        fn block_stmt(#[case] source: &str, #[case] expected: Block, #[case] next: TokenKind) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.block_stmt().unwrap(), expected);
+            assert_eq!(parser.peek().unwrap().kind, next);
+        }
+
+        #[rstest]
+        #[case::missing_opening_brace("let x;", &["[line 1] SyntaxError: expected '{'"])]
+        #[case::missing_closing_brace(
+            "{ let = 1;",
+            &[
+                "[line 1] SyntaxError: expected identifier (in 'let' statement)",
+                "[line 1] UnexpectedEOF: unexpected end of input",
+            ]
+        )]
+        #[case::multiple_items(
+            "{\nlet = 1;\nreturn 1 + ;\n}",
+            &[
+                "[line 2] SyntaxError: expected identifier (in 'let' statement)",
+                "[line 3] SyntaxError: expected an expression, found ';' (in 'return' statement)",
+            ]
+        )]
+        fn block_error(#[case] source: &str, #[case] expected: &[&str]) {
+            let mut parser = Parser::new(source);
+            let errors = parser.block_stmt().unwrap_err();
+            let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
+
+            assert_eq!(messages, expected);
+        }
+
+        #[test]
+        fn block_lexer_errors() {
+            let mut parser = Parser::new("{ @# let = 1; } let x;");
+            let errors = parser.block_stmt().unwrap_err();
+
+            assert_eq!(errors.len(), 3);
+            for (error, expected) in errors.iter().zip(['@', '#']) {
+                assert!(matches!(
+                    error.error,
+                    Error::Lexing(lexer::Error::UnexpectedCharacter(found)) if found == expected
+                ));
+            }
+            assert_eq!(
+                errors[2].to_string(),
+                "[line 1] SyntaxError: expected identifier (in 'let' statement)"
+            );
+            assert_eq!(parser.peek().unwrap().kind, TokenKind::Let);
+        }
+
+        #[rstest]
+        #[case::declaration("let x;", Stmt::new_let(vec!["x".to_owned()], None))]
+        #[case::conditional("if (true) {}", Stmt::new_if(Expr::new_bool(true), vec![], None))]
+        #[case::loop_stmt("loop {}", Stmt::new_loop(vec![]))]
+        #[case::return_stmt("return;", Stmt::new_return(None))]
+        #[case::assignment("x = 42;", Stmt::new_assign("x".to_owned(), Expr::new_integer(42)))]
+        #[case::identifier("x;", Stmt::new_expr(Expr::new_ident("x")))]
+        #[case::call("f();", Stmt::new_expr(Expr::new_call("f".to_owned(), vec![])))]
+        #[case::expression("42;", Stmt::new_expr(Expr::new_integer(42)))]
+        fn item_stmt(#[case] source: &str, #[case] expected: Stmt) {
+            let source = format!("{source} }}");
+            let mut parser = Parser::new(&source);
+
+            assert_eq!(parser.item_stmt().unwrap(), expected);
+            assert_eq!(parser.peek().unwrap().kind, TokenKind::RightBrace);
+        }
+
+        #[rstest]
+        #[case::declaration("let = 1;", "SyntaxError: expected identifier (in 'let' statement)")]
+        #[case::break_stmt(
+            "break;",
+            "SyntaxError: 'break' outside of a loop (in 'break' statement)"
+        )]
+        #[case::assignment(
+            "x = 1 }",
+            "SyntaxError: expected ';' (in assignment or expression statement)"
+        )]
+        #[case::expression("42 }", "SyntaxError: expected ';' (in expression statement)")]
+        #[case::loop_body("loop { break }", "SyntaxError: expected ';' (in 'break' statement)")]
+        fn item_error(#[case] source: &str, #[case] expected: &str) {
+            let mut parser = Parser::new(source);
+            let errors = parser.item_stmt().unwrap_err();
+
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].to_string(), format!("[line 1] {expected}"));
+        }
     }
 
-    #[test]
-    fn parses_composed_expr_with_grouping() {
-        let mut parser = Parser::new("-a * (b + c) / d");
-        let negated = Expr::new_unary(Op::Neg, Expr::new_ident("a"));
-        let sum = Expr::new_binary(Expr::new_ident("b"), Op::Add, Expr::new_ident("c"));
-        let product = Expr::new_binary(negated, Op::Mul, sum);
-        let expected = Expr::new_binary(product, Op::Div, Expr::new_ident("d"));
+    mod recovery {
+        use super::*;
 
-        assert_eq!(parser.expr().unwrap(), expected);
+        #[rstest]
+        #[case::empty("", vec![])]
+        #[case::declarations(
+            "let x = 1; fun f() { return x; }",
+            vec![
+                Stmt::new_let(vec!["x".to_owned()], Some(Expr::new_integer(1))),
+                Stmt::new_fun(
+                    "f".to_owned(),
+                    vec![],
+                    vec![Stmt::new_return(Some(Expr::new_ident("x")))],
+                ),
+            ]
+        )]
+        fn prog(#[case] source: &str, #[case] expected: Vec<Stmt>) {
+            assert_eq!(Parser::new(source).prog().unwrap(), expected);
+        }
+
+        #[rstest]
+        #[case::statement_errors(
+            "let x = 4\nfun main() {\nlet = 1;\nreturn 1 + ;\n}",
+            &[
+                "[line 1] SyntaxError: expected ';' (in 'let' statement)",
+                "[line 3] SyntaxError: expected identifier (in 'let' statement)",
+                "[line 4] SyntaxError: expected an expression, found ';' (in 'return' statement)",
+            ]
+        )]
+        #[case::malformed_function_header(
+            "fun f(a,) {\nloop { let = 1; }\nlet = 2;\n}\nlet = 3;",
+            &[
+                "[line 1] SyntaxError: expected identifier (in function declaration)",
+                "[line 5] SyntaxError: expected identifier (in 'let' statement)",
+            ]
+        )]
+        #[case::consecutive_lexer_errors(
+            "@# let = 1;",
+            &[
+                "[line 1] UnexpectedCharacter: unrecognized input '@' at '@'",
+                "[line 1] UnexpectedCharacter: unrecognized input '#' at '#'",
+                "[line 1] SyntaxError: expected identifier (in 'let' statement)",
+            ]
+        )]
+        fn prog_error(#[case] source: &str, #[case] expected: &[&str]) {
+            let errors = Parser::new(source).prog().unwrap_err();
+            let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
+
+            assert_eq!(messages, expected);
+        }
+
+        #[rstest]
+        #[case::let_stmt("let x;", Stmt::new_let(vec!["x".to_owned()], None))]
+        #[case::fun_stmt("fun f() {}", Stmt::new_fun("f".to_owned(), vec![], vec![]))]
+        fn stmt(#[case] source: &str, #[case] expected: Stmt) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.stmt().unwrap(), expected);
+            assert!(parser.check_end().unwrap());
+        }
+
+        #[rstest]
+        #[case::non_declaration(
+            "return;",
+            "SyntaxError: only 'let' or 'fun' are allowed as top-level items",
+            TokenKind::Semicolon
+        )]
+        #[case::invalid_let(
+            "let = 1;",
+            "SyntaxError: expected identifier (in 'let' statement)",
+            TokenKind::Equal
+        )]
+        #[case::lexer_error(
+            "@let x;",
+            "UnexpectedCharacter: unrecognized input '@' at '@'",
+            TokenKind::Let
+        )]
+        fn stmt_error(#[case] source: &str, #[case] expected: &str, #[case] next: TokenKind) {
+            let mut parser = Parser::new(source);
+            let errors = parser.stmt().unwrap_err();
+
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].to_string(), format!("[line 1] {expected}"));
+            assert_eq!(parser.peek().unwrap().kind, next);
+        }
+
+        #[rstest]
+        #[case::next_let("return 42; let x;", TokenKind::Let)]
+        #[case::nested_braces("{ let x; { fun hidden() {} } } fun f() {}", TokenKind::Fun)]
+        #[case::unmatched_closing_brace("} let x;", TokenKind::Let)]
+        #[case::unclosed_body("{ let x;", TokenKind::EOF)]
+        fn sync_top_level(#[case] source: &str, #[case] next: TokenKind) {
+            let mut parser = Parser::new(source);
+
+            assert!(parser.sync_top_level().is_empty());
+            assert_eq!(parser.peek().unwrap().kind, next);
+        }
+
+        #[test]
+        fn sync_top_level_error() {
+            let mut parser = Parser::new("@let x;");
+            let errors = parser.sync_top_level();
+
+            assert_eq!(errors.len(), 1);
+            assert!(matches!(errors[0].error, Error::Lexing(_)));
+            assert_eq!(parser.peek().unwrap().kind, TokenKind::Let);
+        }
+
+        #[rstest]
+        #[case::semicolon("x = 1; y = 2;", TokenKind::Ident)]
+        #[case::next_statement("x = 1 return;", TokenKind::Return)]
+        #[case::closing_brace("x = 1 }", TokenKind::RightBrace)]
+        #[case::end_of_input("x = 1", TokenKind::EOF)]
+        fn sync_block(#[case] source: &str, #[case] next: TokenKind) {
+            let mut parser = Parser::new(source);
+
+            assert!(parser.sync_block().is_empty());
+            assert_eq!(parser.peek().unwrap().kind, next);
+        }
+
+        #[test]
+        fn sync_block_error() {
+            let mut parser = Parser::new("@return;");
+            let errors = parser.sync_block();
+
+            assert_eq!(errors.len(), 1);
+            assert!(matches!(errors[0].error, Error::Lexing(_)));
+            assert_eq!(parser.peek().unwrap().kind, TokenKind::Return);
+        }
     }
 
-    #[test]
-    fn reports_missing_closing_paren() {
-        let mut parser = Parser::new("(42");
-        let error = parser.expr().unwrap_err();
+    mod token_helpers {
+        use super::*;
 
-        assert_eq!(
-            error.to_string(),
-            "[line 1] UnexpectedEOF: unexpected end of input (in expression)",
-        );
-    }
+        #[rstest]
+        #[case::token("let", Token::new("let", TokenKind::Let, 1))]
+        #[case::eof("", Token::new_eof(1))]
+        fn peek_token(#[case] source: &str, #[case] token: Token<'_>) {
+            let mut parser = Parser::new(source);
 
-    #[rstest]
-    #[case::empty_input("", 1, "end of input")]
-    #[case::invalid_start("\n=", 2, "'='")]
-    #[case::invalid_right_operand("1 + )", 1, "')'")]
-    #[case::missing_unary_operand("!)", 1, "')'")]
-    fn reports_invalid_expr(#[case] source: &str, #[case] line: usize, #[case] found: &str) {
-        let mut parser = Parser::new(source);
-        let error = parser.expr().unwrap_err();
+            assert_eq!(parser.peek().unwrap(), token);
+            assert_eq!(parser.lexer.next().unwrap().unwrap(), token);
+        }
 
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "[line {line}] SyntaxError: expected an expression, found {found} (in expression)"
-            )
-        );
-    }
+        #[test]
+        fn peek_errors() {
+            let mut parser = Parser::new("@#let");
 
-    #[rstest]
-    #[case::one_arg("42)", vec![Expr::new_integer(42)])]
-    #[case::multiple_args(
-        "1 + 2, true)",
-        vec![
-            Expr::new_binary(Expr::new_integer(1), Op::Add, Expr::new_integer(2)),
-            Expr::new_bool(true),
-        ],
-    )]
-    fn parses_args(#[case] source: &str, #[case] expected: Vec<Expr>) {
-        let mut parser = Parser::new(source);
+            for expected in ['@', '#'] {
+                let error = parser.peek().unwrap_err();
+                assert!(matches!(
+                    error.error,
+                    Error::Lexing(lexer::Error::UnexpectedCharacter(found)) if found == expected
+                ));
+            }
+            assert_eq!(parser.peek().unwrap().kind, TokenKind::Let);
+        }
 
-        assert_eq!(parser.args().unwrap(), expected);
-        assert!(parser.check_kind(TokenKind::RightParen).unwrap());
-    }
+        #[test]
+        #[should_panic(expected = "lexer exhausted after EOF was consumed")]
+        fn peek_exhausted() {
+            let mut parser = Parser::new("");
+            parser.lexer.next();
 
-    #[rstest]
-    #[case::missing_first_arg(")")]
-    #[case::missing_arg_after_comma("1,)")]
-    fn reports_invalid_args(#[case] source: &str) {
-        let mut parser = Parser::new(source);
+            let _ = parser.peek();
+        }
 
-        assert!(parser.args().is_err());
-    }
+        #[test]
+        fn check_if_error() {
+            let mut parser = Parser::new("@foo");
 
-    #[rstest]
-    #[case::no_args("f()", vec![])]
-    #[case::one_arg("f(42)", vec![Expr::new_integer(42)])]
-    #[case::multiple_args("f(42, true)", vec![Expr::new_integer(42), Expr::new_bool(true)])]
-    #[case::nested_call(
-        "f(g(42))",
-        vec![Expr::new_call("g".to_owned(), vec![Expr::new_integer(42)])],
-    )]
-    fn parses_call_expr(#[case] source: &str, #[case] args: Vec<Expr>) {
-        let mut parser = Parser::new(source);
+            let error = parser.check_if(|_| true).unwrap_err();
+            assert!(matches!(error.error, Error::Lexing(_)));
+            assert_eq!(parser.lexer.next().unwrap().unwrap().lexeme, "foo");
+        }
 
-        assert_eq!(parser.expr().unwrap(), Expr::new_call("f".to_owned(), args));
-        assert!(parser.check_end().unwrap());
-    }
+        #[rstest]
+        #[case::matches("foo", true)]
+        #[case::differs("bar", false)]
+        fn check_if(#[case] lexeme: &str, #[case] expected: bool) {
+            let mut parser = Parser::new("foo");
 
-    #[rstest]
-    #[case::arithmetic("-f(42) + 1", Op::Neg, Op::Add, Expr::new_integer(1))]
-    #[case::boolean("!f(42) & true", Op::Not, Op::And, Expr::new_bool(true))]
-    fn call_expr_binds_tighter_than_unary_and_binary_ops(
-        #[case] source: &str,
-        #[case] unary: Op,
-        #[case] binary: Op,
-        #[case] rhs: Expr,
-    ) {
-        let mut parser = Parser::new(source);
-        let call = Expr::new_call("f".to_owned(), vec![Expr::new_integer(42)]);
-        let expected = Expr::new_binary(Expr::new_unary(unary, call), binary, rhs);
+            assert_eq!(
+                parser.check_if(|token| token.lexeme == lexeme).unwrap(),
+                expected
+            );
+            assert_eq!(parser.lexer.next().unwrap().unwrap().lexeme, "foo");
+        }
 
-        assert_eq!(parser.expr().unwrap(), expected);
-        assert!(parser.check_end().unwrap());
-    }
+        #[test]
+        fn check_kind_error() {
+            let mut parser = Parser::new("@let");
 
-    #[rstest]
-    #[case::non_identifier_callee(
-        "42(1)",
-        "expected a function name, found a non-identifier expression"
-    )]
-    #[case::trailing_comma("f(42,)", "expected an expression, found ')'")]
-    #[case::missing_closing_paren("f(42;", "expected ')'")]
-    fn reports_invalid_call_expr(#[case] source: &str, #[case] message: &str) {
-        let mut parser = Parser::new(source);
-        let error = parser.expr().unwrap_err();
+            let error = parser.check_kind(TokenKind::Let).unwrap_err();
+            assert!(matches!(error.error, Error::Lexing(_)));
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+        }
 
-        assert_eq!(
-            error.to_string(),
-            format!("[line 1] SyntaxError: {message} (in expression)")
-        );
+        #[rstest]
+        #[case::matches(TokenKind::Let, true)]
+        #[case::differs(TokenKind::Fun, false)]
+        fn check_kind(#[case] kind: TokenKind, #[case] expected: bool) {
+            let mut parser = Parser::new("let");
+
+            assert_eq!(parser.check_kind(kind).unwrap(), expected);
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+        }
+
+        #[test]
+        fn check_any_kind_error() {
+            let mut parser = Parser::new("@let");
+
+            let error = parser.check_any_kind(&[TokenKind::Let]).unwrap_err();
+            assert!(matches!(error.error, Error::Lexing(_)));
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+        }
+
+        #[rstest]
+        #[case::matches(&[TokenKind::Fun, TokenKind::Let], true)]
+        #[case::differs(&[TokenKind::Fun, TokenKind::If], false)]
+        #[case::empty(&[], false)]
+        fn check_any_kind(#[case] kinds: &[TokenKind], #[case] expected: bool) {
+            let mut parser = Parser::new("let");
+
+            assert_eq!(parser.check_any_kind(kinds).unwrap(), expected);
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+        }
+
+        #[test]
+        fn check_end_error() {
+            let mut parser = Parser::new("@let");
+
+            let error = parser.check_end().unwrap_err();
+            assert!(matches!(error.error, Error::Lexing(_)));
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+        }
+
+        #[rstest]
+        #[case::token("let", false, TokenKind::Let)]
+        #[case::eof("", true, TokenKind::EOF)]
+        fn check_end(#[case] source: &str, #[case] expected: bool, #[case] next: TokenKind) {
+            let mut parser = Parser::new(source);
+
+            assert_eq!(parser.check_end().unwrap(), expected);
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, next);
+        }
+
+        #[test]
+        fn consume_if_error() {
+            let mut parser = Parser::new("@foo");
+
+            let error = parser.consume_if(|_| true).unwrap_err();
+            assert!(matches!(error.error, Error::Lexing(_)));
+            assert_eq!(parser.lexer.next().unwrap().unwrap().lexeme, "foo");
+        }
+
+        #[rstest]
+        #[case::matches("foo", Some("foo"), "bar")]
+        #[case::differs("bar", None, "foo")]
+        fn consume_if(#[case] lexeme: &str, #[case] expected: Option<&str>, #[case] next: &str) {
+            let mut parser = Parser::new("foo bar");
+
+            let token = parser.consume_if(|token| token.lexeme == lexeme).unwrap();
+            assert_eq!(token.map(|token| token.lexeme), expected);
+            assert_eq!(parser.peek().unwrap().lexeme, next);
+        }
+
+        #[test]
+        fn consume_kind_error() {
+            let mut parser = Parser::new("@let");
+
+            let error = parser.consume_kind(TokenKind::Let).unwrap_err();
+            assert!(matches!(error.error, Error::Lexing(_)));
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+        }
+
+        #[rstest]
+        #[case::matches(TokenKind::Let, Some(TokenKind::Let), TokenKind::Fun)]
+        #[case::differs(TokenKind::Fun, None, TokenKind::Let)]
+        fn consume_kind(
+            #[case] kind: TokenKind,
+            #[case] expected: Option<TokenKind>,
+            #[case] next: TokenKind,
+        ) {
+            let mut parser = Parser::new("let fun");
+
+            let token = parser.consume_kind(kind).unwrap();
+            assert_eq!(token.map(|token| token.kind), expected);
+            assert_eq!(parser.peek().unwrap().kind, next);
+        }
+
+        #[test]
+        fn expect_error() {
+            let mut parser = Parser::new("@let");
+
+            let error = parser.expect(TokenKind::Let).unwrap_err();
+            assert!(matches!(error.error, Error::Lexing(_)));
+            assert_eq!(parser.lexer.next().unwrap().unwrap().kind, TokenKind::Let);
+        }
+
+        #[rstest]
+        #[case::matches(TokenKind::Let, Ok(TokenKind::Let), TokenKind::Fun)]
+        #[case::differs(
+            TokenKind::Fun,
+            Err("[line 1] SyntaxError: expected 'fun'"),
+            TokenKind::Let
+        )]
+        fn expect_kind(
+            #[case] kind: TokenKind,
+            #[case] expected: Result<TokenKind, &str>,
+            #[case] next: TokenKind,
+        ) {
+            let mut parser = Parser::new("let fun");
+
+            let result = parser
+                .expect(kind)
+                .map(|token| token.kind)
+                .map_err(|err| err.to_string());
+            assert_eq!(result, expected.map_err(str::to_owned));
+            assert_eq!(parser.peek().unwrap().kind, next);
+        }
+
+        #[test]
+        fn consume_eof() {
+            let mut parser = Parser::new("");
+            let errors = [
+                parser.consume_if(|_| true).unwrap_err(),
+                parser.consume_kind(TokenKind::EOF).unwrap_err(),
+                parser.expect(TokenKind::EOF).unwrap_err(),
+            ];
+
+            for error in errors {
+                assert!(matches!(error.error, Error::UnexpectedEOF));
+            }
+            assert_eq!(parser.peek().unwrap(), Token::new_eof(1));
+            assert_eq!(parser.lexer.next().unwrap().unwrap(), Token::new_eof(1));
+        }
     }
 }
