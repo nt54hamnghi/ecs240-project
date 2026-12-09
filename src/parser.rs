@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::iter::Peekable;
 
 use color_eyre::Section;
@@ -5,15 +6,16 @@ use color_eyre::eyre::{Report, eyre};
 
 use crate::ast::expr::{self, Expr, ExprKind, Op};
 use crate::ast::stmt::{Block, Stmt};
+use crate::ast::{Ast, NodeId};
 use crate::error::{KindContext, Located, LocationContext};
 use crate::lexer::{self, Lexer};
 use crate::token::{self, Token, TokenKind};
 
-pub fn parse(source: &str) -> color_eyre::Result<Vec<Stmt>> {
+pub fn parse(source: &str) -> color_eyre::Result<Ast> {
     analyze(source).map_err(color_eyre::Report::from)
 }
 
-pub fn analyze(source: &str) -> Result<Vec<Stmt>, ErrorGroup> {
+pub fn analyze(source: &str) -> Result<Ast, ErrorGroup> {
     Parser::new(source).parse()
 }
 
@@ -50,6 +52,7 @@ type ErrorGroup = crate::error::ErrorGroup<Located<Error>>;
 #[derive(Debug)]
 pub struct Parser<'src> {
     lexer: Lexer<'src>,
+    lines: HashMap<NodeId, usize>,
     in_loop: bool,
 }
 
@@ -72,16 +75,28 @@ impl<'src> Parser<'src> {
     pub fn new(source: &'src str) -> Self {
         Self {
             lexer: Lexer::new(source),
+            lines: HashMap::new(),
             in_loop: false,
         }
     }
 
-    pub fn parse(self) -> Result<Vec<Stmt>, ErrorGroup> {
-        self.prog()
+    pub fn parse(mut self) -> Result<Ast, ErrorGroup> {
+        let stmts = self.prog()?;
+        Ok(Ast::new(stmts, self.lines))
+    }
+
+    fn record_stmt(&mut self, stmt: Stmt, line: usize) -> Stmt {
+        self.lines.insert(stmt.id(), line);
+        stmt
+    }
+
+    fn record_expr(&mut self, expr: Expr, line: usize) -> Expr {
+        self.lines.insert(expr.id(), line);
+        expr
     }
 
     // <prog> ::= <stmt>*
-    fn prog(mut self) -> Result<Vec<Stmt>, ErrorGroup> {
+    fn prog(&mut self) -> Result<Vec<Stmt>, ErrorGroup> {
         let mut prog = Vec::new();
         let mut errors = ErrorGroup::new();
 
@@ -229,25 +244,32 @@ impl<'src> Parser<'src> {
     // <expr-stmt> ::= <expr> ";"
     pub fn expr_stmt(&mut self) -> Result<Stmt, Located<Error>> {
         let expr = self.expr()?;
-        self.expect(TokenKind::Semicolon)?;
+        self.finish_expr_stmt(expr)
+    }
 
-        Ok(Stmt::new_expr(expr))
+    fn finish_expr_stmt(&mut self, expr: Expr) -> Result<Stmt, Located<Error>> {
+        self.expect(TokenKind::Semicolon)?;
+        let line = *self
+            .lines
+            .get(&expr.id())
+            .expect("statement expression must have a recorded line");
+        Ok(self.record_stmt(Stmt::new_expr(expr), line))
     }
 
     // <let-stmt> ::= "let" IDENT ("," IDENT)* ";"
     //              | "let" IDENT "=" <expr> ";"
     pub fn let_stmt(&mut self) -> Result<Stmt, Located<Error>> {
-        self.expect(TokenKind::Let)?;
+        let line = self.expect(TokenKind::Let)?.line;
         let name = self.name()?;
 
-        if self.consume_kind(TokenKind::Semicolon)?.is_some() {
+        let stmt = if self.consume_kind(TokenKind::Semicolon)?.is_some() {
             // let x;
-            Ok(Stmt::new_let(vec![name], None))
+            Stmt::new_let(vec![name], None)
         } else if self.consume_kind(TokenKind::Equal)?.is_some() {
             // let x = <expr>;
             let value = self.expr()?;
             self.expect(TokenKind::Semicolon)?;
-            Ok(Stmt::new_let(vec![name], Some(value)))
+            Stmt::new_let(vec![name], Some(value))
         } else if self.consume_kind(TokenKind::Comma)?.is_some() {
             // let x, y, z;
             let mut names = vec![name, self.name()?];
@@ -255,31 +277,35 @@ impl<'src> Parser<'src> {
                 names.push(self.name()?);
             }
             self.expect(TokenKind::Semicolon)?;
-            Ok(Stmt::new_let(names, None))
+            Stmt::new_let(names, None)
         } else {
             let error = self.syntax_error("expected ';', '=', or ',' after the variable name");
-            Err(error)
-        }
+            return Err(error);
+        };
+
+        Ok(self.record_stmt(stmt, line))
     }
 
     // <assign-stmt> ::= IDENT "=" <expr> ";"
     // Also handles <expr-stmt> when it starts with IDENT.
     pub fn assign_stmt(&mut self) -> Result<Stmt, Located<Error>> {
         let expr = self.expr()?;
-        let stmt = if matches!(expr.kind(), ExprKind::Ident(_))
-            && self.consume_kind(TokenKind::Equal)?.is_some()
+        if !matches!(expr.kind(), ExprKind::Ident(_))
+            || self.consume_kind(TokenKind::Equal)?.is_none()
         {
-            let ExprKind::Ident(name) = expr.into_kind() else {
-                unreachable!();
-            };
-            let value = self.expr()?;
-            Stmt::new_assign(name, value)
-        } else {
-            Stmt::new_expr(expr)
-        };
+            return self.finish_expr_stmt(expr);
+        }
 
+        let line = self
+            .lines
+            .remove(&expr.id())
+            .expect("assignment target must have a recorded line");
+        let ExprKind::Ident(name) = expr.into_kind() else {
+            unreachable!();
+        };
+        let value = self.expr()?;
         self.expect(TokenKind::Semicolon)?;
-        Ok(stmt)
+        Ok(self.record_stmt(Stmt::new_assign(name, value), line))
     }
 
     // IDENT
@@ -290,7 +316,7 @@ impl<'src> Parser<'src> {
 
     // <if-stmt> ::= "if" "(" <expr> ")" <block-stmt> ("else" <block-stmt>)?
     pub fn if_stmt(&mut self) -> Result<Stmt, ErrorGroup> {
-        let cond = self
+        let (line, cond) = self
             .if_header()
             .map_err(|err| err.with("in 'if' statement"))?;
 
@@ -301,7 +327,10 @@ impl<'src> Parser<'src> {
             .transpose();
 
         match (then, elze) {
-            (Ok(then), Ok(elze)) => Ok(Stmt::new_if(cond, then, elze)),
+            (Ok(then), Ok(elze)) => {
+                let stmt = Stmt::new_if(cond, then, elze);
+                Ok(self.record_stmt(stmt, line))
+            }
             (Ok(_), Err(err)) | (Err(err), Ok(_)) => Err(err),
             (Err(err1), Err(err2)) => {
                 let mut errors = ErrorGroup::new();
@@ -312,42 +341,42 @@ impl<'src> Parser<'src> {
         }
     }
 
-    fn if_header(&mut self) -> Result<Expr, Located<Error>> {
-        self.expect(TokenKind::If)?;
+    fn if_header(&mut self) -> Result<(usize, Expr), Located<Error>> {
+        let line = self.expect(TokenKind::If)?.line;
         self.expect(TokenKind::LeftParen)?;
         let cond = self.expr()?;
         self.expect(TokenKind::RightParen)?;
-        Ok(cond)
+        Ok((line, cond))
     }
 
     // <loop-stmt> ::= "loop" <block-stmt>
     pub fn loop_stmt(&mut self) -> Result<Stmt, ErrorGroup> {
+        let line = self
+            .expect(TokenKind::Loop)
+            .map_err(|err| err.with("in 'loop' statement"))?
+            .line;
         let in_loop = self.in_loop;
         self.in_loop = true;
-        let body = (|| {
-            self.expect(TokenKind::Loop)
-                .map_err(|err| err.with("in 'loop' statement"))?;
-            self.block_stmt()
-        })();
+        let body = self.block_stmt();
         self.in_loop = in_loop;
 
-        Ok(Stmt::new_loop(body?))
+        Ok(self.record_stmt(Stmt::new_loop(body?), line))
     }
 
     // <break-stmt> ::= "break" ";"
     pub fn break_stmt(&mut self) -> Result<Stmt, Located<Error>> {
-        self.expect(TokenKind::Break)?;
+        let line = self.expect(TokenKind::Break)?.line;
         if !self.in_loop {
             return Err(self.syntax_error("'break' outside of a loop"));
         }
         self.expect(TokenKind::Semicolon)?;
 
-        Ok(Stmt::new_break())
+        Ok(self.record_stmt(Stmt::new_break(), line))
     }
 
     // <return-stmt> ::= "return" <expr>? ";"
     pub fn return_stmt(&mut self) -> Result<Stmt, Located<Error>> {
-        self.expect(TokenKind::Return)?;
+        let line = self.expect(TokenKind::Return)?.line;
         let value =
             if self.check_if(|t| !matches!(t.kind, TokenKind::Semicolon | TokenKind::EOF))? {
                 Some(self.expr()?)
@@ -356,27 +385,27 @@ impl<'src> Parser<'src> {
             };
         self.expect(TokenKind::Semicolon)?;
 
-        Ok(Stmt::new_return(value))
+        Ok(self.record_stmt(Stmt::new_return(value), line))
     }
 
     // <func-stmt> ::= "fun" IDENT "(" <param>? ")" <block-stmt>
     pub fn fun_stmt(&mut self) -> Result<Stmt, ErrorGroup> {
         let ctx = "in function declaration";
-        let name = self.fun_header().map_err(|err| err.with(ctx))?;
+        let (line, name) = self.fun_header().map_err(|err| err.with(ctx))?;
         let params = if self.consume_kind(TokenKind::RightParen)?.is_some() {
             vec![]
         } else {
             self.params().map_err(|err| err.with(ctx))?
         };
         let body = self.block_stmt()?;
-        Ok(Stmt::new_fun(name, params, body))
+        Ok(self.record_stmt(Stmt::new_fun(name, params, body), line))
     }
 
-    fn fun_header(&mut self) -> Result<String, Located<Error>> {
-        self.expect(TokenKind::Fun)?;
+    fn fun_header(&mut self) -> Result<(usize, String), Located<Error>> {
+        let line = self.expect(TokenKind::Fun)?.line;
         let name = self.name()?;
         self.expect(TokenKind::LeftParen)?;
-        Ok(name)
+        Ok((line, name))
     }
 
     // <param> ::= IDENT ("," IDENT)*
@@ -419,7 +448,7 @@ impl<'src> Parser<'src> {
                 // so it must have a prefix rule.
                 let Rule { op, rbp, .. } = token.prefix_rule().unwrap();
                 let expr = self.expr_bp(rbp.unwrap())?;
-                Expr::new_unary(op, expr)
+                self.record_expr(Expr::new_unary(op, expr), token.line)
             }
             kind => {
                 let msg = format!("expected an expression, found {kind}");
@@ -451,7 +480,7 @@ impl<'src> Parser<'src> {
                 // consume the op token
                 let _ = self.lexer.next();
                 let rhs = self.expr_bp(rbp.unwrap())?;
-                Expr::new_binary(lhs, op, rhs)
+                self.record_expr(Expr::new_binary(lhs, op, rhs), token.line)
             } else {
                 break;
             };
@@ -462,11 +491,16 @@ impl<'src> Parser<'src> {
 
     // <call-expr> ::= IDENT "(" <args>? ")"
     fn call_expr(&mut self, ident: Expr) -> Result<Expr, Located<Error>> {
+        let id = ident.id();
         let ExprKind::Ident(callee) = ident.into_kind() else {
             return Err(
                 self.syntax_error("expected a function name, found a non-identifier expression")
             );
         };
+        let line = self
+            .lines
+            .remove(&id)
+            .expect("call callee must have a recorded line");
         let args = if self.consume_kind(TokenKind::RightParen)?.is_some() {
             vec![]
         } else {
@@ -474,7 +508,7 @@ impl<'src> Parser<'src> {
             self.expect(TokenKind::RightParen)?;
             args
         };
-        Ok(Expr::new_call(callee, args))
+        Ok(self.record_expr(Expr::new_call(callee, args), line))
     }
 
     // INT alternative of <primary>.
@@ -482,19 +516,21 @@ impl<'src> Parser<'src> {
         assert_eq!(token.kind, TokenKind::Integer);
         // unwrap is OK because the lexer should only produce
         // lexemes containing valid i64 integer literals.
-        token.lexeme.parse::<i64>().unwrap().into()
+        let expr = token.lexeme.parse::<i64>().unwrap().into();
+        self.record_expr(expr, token.line)
     }
 
     // BOOL alternative of <primary>.
     fn boolean(&mut self, token: Token) -> Expr {
         assert!(matches!(token.kind, TokenKind::True | TokenKind::False));
-        (token.kind == TokenKind::True).into()
+        let expr = (token.kind == TokenKind::True).into();
+        self.record_expr(expr, token.line)
     }
 
     // IDENT alternative of <primary>.
-    fn ident(&self, token: Token) -> Expr {
+    fn ident(&mut self, token: Token) -> Expr {
         assert_eq!(token.kind, TokenKind::Ident);
-        Expr::new_ident(token.lexeme)
+        self.record_expr(Expr::new_ident(token.lexeme), token.line)
     }
 
     // "(" <expr> ")" alternative of <primary>.
@@ -706,6 +742,105 @@ mod tests {
     use super::*;
     use crate::error::Located;
     use rstest::rstest;
+
+    mod lines {
+        use super::*;
+        use crate::ast::stmt::StmtKind;
+
+        #[rstest]
+        #[case::let_stmt("\nlet\nx;")]
+        #[case::fun_stmt("\nfun\nf() {}")]
+        fn stmt(#[case] source: &str) {
+            let mut parser = Parser::new(source);
+            let stmt = parser.stmt().unwrap();
+
+            assert_eq!(parser.lines[&stmt.id()], 2);
+        }
+
+        #[test]
+        fn break_stmt() {
+            let mut parser = Parser::new("\nbreak\n;");
+            parser.in_loop = true;
+            let stmt = parser.break_stmt().unwrap();
+
+            assert_eq!(parser.lines[&stmt.id()], 2);
+        }
+
+        #[rstest]
+        #[case::if_stmt("\nif\n(true) {} else {}")]
+        #[case::loop_stmt("\nloop\n{}")]
+        #[case::return_stmt("\nreturn\n;")]
+        fn item_stmt(#[case] source: &str) {
+            let mut parser = Parser::new(source);
+            let stmt = parser.item_stmt().unwrap();
+
+            assert_eq!(parser.lines[&stmt.id()], 2);
+        }
+
+        #[rstest]
+        #[case::unary("\n-\n1")]
+        #[case::binary("1\n+\n2")]
+        fn operators(#[case] source: &str) {
+            let mut parser = Parser::new(source);
+            let expr = parser.expr().unwrap();
+
+            assert_eq!(parser.lines[&expr.id()], 2);
+        }
+
+        #[rstest]
+        #[case::integer("\n42")]
+        #[case::boolean("\ntrue")]
+        fn literals(#[case] source: &str) {
+            let mut parser = Parser::new(source);
+            let expr = parser.expr().unwrap();
+
+            assert_eq!(parser.lines[&expr.id()], 2);
+        }
+
+        #[test]
+        fn ident() {
+            let mut parser = Parser::new("\nx");
+            let expr = parser.expr().unwrap();
+
+            assert_eq!(parser.lines[&expr.id()], 2);
+        }
+
+        #[test]
+        fn assign() {
+            let mut parser = Parser::new("\nx\n= 1;");
+            let stmt = parser.assign_stmt().unwrap();
+            let StmtKind::Assign(assign) = stmt.kind() else {
+                panic!("expected an assignment");
+            };
+
+            assert_eq!(
+                parser.lines,
+                HashMap::from([(stmt.id(), 2), (assign.value.id(), 3)])
+            );
+        }
+
+        #[test]
+        fn call() {
+            let mut parser = Parser::new("\nf\n()");
+            let expr = parser.expr().unwrap();
+
+            assert_eq!(parser.lines, HashMap::from([(expr.id(), 2)]));
+        }
+
+        #[rstest]
+        #[case::literal_led("1\n+ 2;")]
+        #[case::identifier_led("x\n+ 2;")]
+        fn expression_statement(#[case] source: &str) {
+            let mut parser = Parser::new(source);
+            let stmt = parser.item_stmt().unwrap();
+            let StmtKind::Expr(expr_stmt) = stmt.kind() else {
+                panic!("expected an expression statement");
+            };
+
+            assert_eq!(parser.lines[&stmt.id()], 2);
+            assert_eq!(parser.lines[&expr_stmt.expr.id()], 2);
+        }
+    }
 
     mod expr {
         use super::*;

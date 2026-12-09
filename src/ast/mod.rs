@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -7,7 +8,7 @@ pub mod stmt;
 static NEXT_NODE_ID: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct NodeId(usize);
+pub struct NodeId(usize);
 
 impl NodeId {
     fn next_id() -> Self {
@@ -20,5 +21,17 @@ impl Deref for NodeId {
 
     fn deref(&self) -> &Self::Target {
         &self.0
+    }
+}
+
+#[derive(Debug)]
+pub struct Ast {
+    stmts: Vec<stmt::Stmt>,
+    lines: HashMap<NodeId, usize>,
+}
+
+impl Ast {
+    pub fn new(stmts: Vec<stmt::Stmt>, lines: HashMap<NodeId, usize>) -> Self {
+        Self { stmts, lines }
     }
 }

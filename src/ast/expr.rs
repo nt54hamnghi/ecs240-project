@@ -52,8 +52,8 @@ impl Expr {
         }
     }
 
-    pub fn id(&self) -> usize {
-        *self.id
+    pub fn id(&self) -> NodeId {
+        self.id
     }
 
     pub fn kind(&self) -> &ExprKind {
