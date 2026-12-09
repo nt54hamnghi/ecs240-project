@@ -34,4 +34,13 @@ impl Ast {
     pub fn new(stmts: Vec<stmt::Stmt>, lines: HashMap<NodeId, usize>) -> Self {
         Self { stmts, lines }
     }
+
+    pub fn stmts(&self) -> &[stmt::Stmt] {
+        self.stmts.as_slice()
+    }
+
+    /// Returns the source line associated with the given node ID.
+    pub fn line(&self, id: NodeId) -> usize {
+        self.lines.get(&id).copied().unwrap()
+    }
 }

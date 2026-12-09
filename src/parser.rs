@@ -50,7 +50,7 @@ type ErrorGroup = crate::error::ErrorGroup<Located<Error>>;
 // This parser uses Pratt parsing, following the approach described at:
 // https://matklad.github.io/2020/04/13/simple-but-powerful-pratt-parsing.html
 #[derive(Debug)]
-pub struct Parser<'src> {
+struct Parser<'src> {
     lexer: Lexer<'src>,
     lines: HashMap<NodeId, usize>,
     in_loop: bool,

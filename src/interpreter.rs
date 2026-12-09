@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::{self, Display};
 use std::ops::Not;
 
@@ -15,7 +16,10 @@ pub fn interpret(prog: Vec<Stmt>) -> color_eyre::Result<()> {
 }
 
 #[derive(Debug)]
-pub struct Interpreter {}
+pub struct Interpreter {
+    globals: HashMap<String, Value>,
+    locals: Vec<HashMap<String, Value>>,
+}
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -49,7 +53,10 @@ impl Display for Error {
 
 impl Interpreter {
     pub fn new() -> Self {
-        Self {}
+        Self {
+            globals: HashMap::new(),
+            locals: Vec::new(),
+        }
     }
 
     fn exec(&mut self, stmt: Stmt) -> Result<()> {
