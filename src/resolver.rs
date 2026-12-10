@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
 
 use crate::ast::expr::{self, Expr, ExprKind};
 use crate::ast::stmt::{self, Block, Stmt, StmtKind};
@@ -148,14 +149,35 @@ impl Usage {
 // Maps variable names to whether they have been used.
 type Scope = HashMap<String, Usage>;
 
-// Maps local variable usages to their lexical distance.
-type Resolution = HashMap<NodeId, usize>;
-
 // A group of located errors produced during name resolution.
 type ErrorGroup = crate::error::ErrorGroup<Located<Error>>;
 
 // A group of located warnings produced during name resolution.
 type WarningGroup = crate::error::ErrorGroup<Located<Warning>>;
+
+/// Maps local variable usages to their lexical distance.
+#[derive(Debug, Clone, Default)]
+pub struct Resolution(HashMap<NodeId, usize>);
+
+impl Resolution {
+    pub fn new() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl Deref for Resolution {
+    type Target = HashMap<NodeId, usize>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Resolution {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
 
 #[derive(Debug)]
 struct Resolver<'ast> {
@@ -173,7 +195,7 @@ impl<'ast> Resolver<'ast> {
             ast: &ast,
             globals: HashMap::new(),
             scopes: Vec::new(),
-            resolution: HashMap::new(),
+            resolution: Resolution::new(),
             errors: ErrorGroup::new(),
             warns: WarningGroup::new(),
         }
@@ -435,7 +457,7 @@ mod tests {
         };
 
         assert_eq!(
-            res_map,
+            res_map.0,
             HashMap::from([(assign_stmt.id(), 0), (assign.value.id(), 0)])
         );
     }
@@ -457,7 +479,7 @@ mod tests {
         };
 
         assert_eq!(
-            res_map,
+            res_map.0,
             HashMap::from([(ret.value.as_ref().unwrap().id(), distance)])
         );
     }

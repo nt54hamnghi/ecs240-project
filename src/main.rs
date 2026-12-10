@@ -26,9 +26,7 @@ fn main() -> color_eyre::Result<()> {
 }
 
 fn run(source: &str) -> color_eyre::Result<()> {
-    let prog = parse(source)?;
-    // interpret(prog)
-    todo!()
+    interpret(source)
 }
 
 fn run_file(path: &Path) -> color_eyre::Result<()> {

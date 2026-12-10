@@ -4,24 +4,23 @@ use std::ops::Not;
 
 use crate::ast::expr::{BinaryExpr, Expr, ExprKind, Op, UnaryExpr};
 use crate::ast::stmt::Stmt;
-use crate::error::KindContext;
+use crate::ast::{NodeId, SourceLines};
+use crate::error::{KindContext, Located};
+use crate::parse;
+use crate::resolver::{Resolution, resolve};
 use crate::value::{self, Value};
 
-pub fn interpret(prog: Vec<Stmt>) -> color_eyre::Result<()> {
-    let mut runner = Interpreter::new();
-    for stmt in prog {
-        runner.exec(stmt)?;
+pub fn interpret(source: &str) -> color_eyre::Result<()> {
+    let ast = parse(source)?;
+    let res = resolve(&ast)?;
+    let (stmts, lines) = ast.into_parts();
+
+    let mut runner = Interpreter::new(res, lines);
+    for stmt in stmts {
+        runner.exec(&stmt)?;
     }
     Ok(())
 }
-
-#[derive(Debug)]
-pub struct Interpreter {
-    globals: HashMap<String, Value>,
-    locals: Vec<HashMap<String, Value>>,
-}
-
-type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -51,31 +50,46 @@ impl Display for Error {
     }
 }
 
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug)]
+#[cfg_attr(test, derive(Default))]
+struct Interpreter {
+    globals: HashMap<String, Value>,
+    locals: Vec<HashMap<String, Value>>,
+    resolution: Resolution,
+    lines: SourceLines,
+}
+
 impl Interpreter {
-    pub fn new() -> Self {
+    fn new(resolution: Resolution, lines: SourceLines) -> Self {
         Self {
             globals: HashMap::new(),
             locals: Vec::new(),
+            resolution,
+            lines,
         }
     }
 
-    fn exec(&mut self, stmt: Stmt) -> Result<()> {
+    fn exec(&mut self, stmt: &Stmt) -> Result<()> {
         todo!()
     }
 
     fn eval(&mut self, expr: &Expr) -> Result<Value> {
+        let id = expr.id();
         let val = match expr.kind() {
             ExprKind::Integer(n) => (*n).into(),
             ExprKind::Boolean(b) => (*b).into(),
             ExprKind::Ident(_) => todo!(),
-            ExprKind::Unary(u) => self.eval_unary_expr(u)?,
+            ExprKind::Unary(u) => self.eval_unary_expr(u, id)?,
             ExprKind::Binary(b) => self.eval_binary_expr(b)?,
             ExprKind::Call(_) => todo!(),
         };
+
         Ok(val)
     }
 
-    fn eval_unary_expr(&mut self, expr: &UnaryExpr) -> Result<Value> {
+    fn eval_unary_expr(&mut self, expr: &UnaryExpr, id: NodeId) -> Result<Value> {
         let right = self.eval(&expr.operand)?;
 
         let result = match expr.op {
@@ -172,7 +186,7 @@ mod tests {
     fn evaluates_unary_expr(#[case] op: Op, #[case] operand: Expr, #[case] expected: Value) {
         let expr = Expr::new_unary(op, operand);
 
-        assert_eq!(Interpreter::new().eval(&expr).unwrap(), expected);
+        assert_eq!(Interpreter::default().eval(&expr).unwrap(), expected);
     }
 
     #[rstest]
@@ -189,7 +203,7 @@ mod tests {
     fn reports_invalid_unary_expr(#[case] op: Op, #[case] operand: Expr, #[case] expected: &str) {
         let expr = Expr::new_unary(op, operand);
 
-        let error = Interpreter::new().eval(&expr).unwrap_err();
+        let error = Interpreter::default().eval(&expr).unwrap_err();
         assert_eq!(error.to_string(), expected);
     }
 
@@ -197,7 +211,7 @@ mod tests {
     fn reports_negation_overflow() {
         let expr = Expr::new_unary(Op::Neg, Expr::new_integer(i64::MIN));
 
-        let error = Interpreter::new().eval(&expr).unwrap_err();
+        let error = Interpreter::default().eval(&expr).unwrap_err();
         assert!(matches!(error, Error::IntegerOverflow));
         assert_eq!(
             error.to_string(),
@@ -218,7 +232,7 @@ mod tests {
     ) {
         let expr = Expr::new_binary(left.into(), op, right.into());
 
-        let result = Interpreter::new().eval(&expr).unwrap();
+        let result = Interpreter::default().eval(&expr).unwrap();
         assert_eq!(result, Value::Integer(expected));
     }
 
@@ -243,7 +257,7 @@ mod tests {
     ) {
         let expr = Expr::new_binary(left.into(), op, right.into());
 
-        let result = Interpreter::new().eval(&expr).unwrap();
+        let result = Interpreter::default().eval(&expr).unwrap();
         assert_eq!(result, Value::Boolean(expected));
     }
 
@@ -264,7 +278,7 @@ mod tests {
     ) {
         let expr = Expr::new_binary(left.into(), op, right.into());
 
-        let result = Interpreter::new().eval(&expr).unwrap();
+        let result = Interpreter::default().eval(&expr).unwrap();
         assert_eq!(result, Value::Boolean(expected));
     }
 
@@ -277,7 +291,7 @@ mod tests {
     fn rejects_invalid_binary_operands(#[case] left: Expr, #[case] op: Op, #[case] right: Expr) {
         let expr = Expr::new_binary(left, op, right);
 
-        let error = Interpreter::new().eval(&expr).unwrap_err();
+        let error = Interpreter::default().eval(&expr).unwrap_err();
         assert!(matches!(error, Error::ValueConversion(_)));
     }
 
@@ -289,7 +303,7 @@ mod tests {
     fn reports_binary_overflow(#[case] op: Op, #[case] left: i64, #[case] right: i64) {
         let expr = Expr::new_binary(left.into(), op, right.into());
 
-        let error = Interpreter::new().eval(&expr).unwrap_err();
+        let error = Interpreter::default().eval(&expr).unwrap_err();
         assert!(matches!(error, Error::IntegerOverflow));
     }
 
@@ -297,7 +311,7 @@ mod tests {
     fn reports_division_by_zero() {
         let expr = Expr::new_binary(Expr::new_integer(42), Op::Div, Expr::new_integer(0));
 
-        let error = Interpreter::new().eval(&expr).unwrap_err();
+        let error = Interpreter::default().eval(&expr).unwrap_err();
         assert!(matches!(error, Error::DivisionByZero));
     }
 }
