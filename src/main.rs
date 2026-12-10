@@ -1,7 +1,7 @@
+use alpha_lang::checker::AstChecker;
+use clap::Parser;
 use std::io::{self, Write};
 use std::path::Path;
-
-use clap::Parser;
 
 use alpha_lang::{analyze, interpret, parse};
 use cli::{Cli, Command};
