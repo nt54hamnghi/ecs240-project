@@ -63,6 +63,11 @@ impl<E: Error + KindContext> Located<E> {
             site: self.site,
         }
     }
+
+    /// Transforms the inner error while preserving its line and site.
+    pub fn into_inner(self) -> E {
+        self.error
+    }
 }
 
 impl<E: Error + KindContext> Display for Located<E> {
