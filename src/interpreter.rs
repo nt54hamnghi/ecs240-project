@@ -3,7 +3,7 @@ use std::fmt::{self, Display};
 use std::ops::Not;
 
 use crate::ast::expr::{Expr, ExprKind, Op};
-use crate::ast::stmt::Stmt;
+use crate::ast::stmt::{Stmt, StmtKind};
 use crate::ast::{NodeId, SourceLines};
 use crate::error::{KindContext, Located, LocationContext};
 use crate::parse;
@@ -27,6 +27,7 @@ pub enum Error {
     ValueConversion(#[from] value::Error),
     IntegerOverflow,
     DivisionByZero,
+    UninitializedVariable(String),
 }
 
 impl KindContext for Error {
@@ -35,6 +36,7 @@ impl KindContext for Error {
             Self::ValueConversion(error) => error.kind(),
             Self::IntegerOverflow => "IntegerOverflow",
             Self::DivisionByZero => "DivisionByZero",
+            Self::UninitializedVariable(_) => "UninitializedVariable",
         }
     }
 }
@@ -45,6 +47,9 @@ impl Display for Error {
             Self::ValueConversion(error) => Display::fmt(error, f),
             Self::IntegerOverflow => f.write_str("result is outside the i64 range"),
             Self::DivisionByZero => f.write_str("cannot divide by zero"),
+            Self::UninitializedVariable(name) => {
+                write!(f, "'{name}' was read before it had a value")
+            }
         }
     }
 }
@@ -68,12 +73,55 @@ impl Interpreter {
         }
     }
 
-    /// Returns the source line associated with the given node ID.
-    fn line(&self, id: NodeId) -> usize {
-        self.lines.get(&id).copied().unwrap()
+    fn exec(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        match stmt.kind() {
+            StmtKind::Let(_) => self.exec_let_stmt(stmt),
+            StmtKind::Assign(_) => self.exec_assign_stmt(stmt),
+            StmtKind::If(_) => self.exec_if_stmt(stmt),
+            StmtKind::Loop(_) => self.exec_loop_stmt(stmt),
+            StmtKind::Break => self.exec_break_stmt(stmt),
+            StmtKind::Return(_) => self.exec_return_stmt(stmt),
+            StmtKind::Expr(_) => self.exec_expr_stmt(stmt),
+            StmtKind::Fun(_) => self.exec_fun_stmt(stmt),
+        }
     }
 
-    fn exec(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec_let_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        let (_id, _stmt) = stmt.unwrap_let();
+        todo!()
+    }
+
+    fn exec_assign_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        let (_id, _stmt) = stmt.unwrap_assign();
+        todo!()
+    }
+
+    fn exec_if_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        let (_id, _stmt) = stmt.unwrap_if();
+        todo!()
+    }
+
+    fn exec_loop_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        let (_id, _stmt) = stmt.unwrap_loop();
+        todo!()
+    }
+
+    fn exec_break_stmt(&mut self, _stmt: &Stmt) -> Result<(), Located<Error>> {
+        todo!()
+    }
+
+    fn exec_return_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        let (_id, _stmt) = stmt.unwrap_return();
+        todo!()
+    }
+
+    fn exec_expr_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        let (_id, _stmt) = stmt.unwrap_expr();
+        todo!()
+    }
+
+    fn exec_fun_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+        let (_id, _stmt) = stmt.unwrap_fun();
         todo!()
     }
 
@@ -91,7 +139,27 @@ impl Interpreter {
     }
 
     fn eval_ident(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
-        let (_id, _ident) = expr.unwrap_ident();
+        self.get_var(expr)
+    }
+
+    fn get_var(&self, expr: &Expr) -> Result<Value, Located<Error>> {
+        let (id, ident) = expr.unwrap_ident();
+        let line = self.line(id);
+        self.scope(id)
+            .get(ident)
+            .copied()
+            .ok_or_else(|| Error::UninitializedVariable(ident.to_owned()).on(line))
+    }
+
+    fn set_var(&mut self, expr: &Expr, value: Value) {
+        let (id, ident) = expr.unwrap_ident();
+        self.scope_mut(id)
+            .entry(ident.to_owned())
+            .insert_entry(value);
+    }
+
+    fn eval_call_expr(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
+        let (_id, _call) = expr.unwrap_call();
         todo!()
     }
 
@@ -188,9 +256,37 @@ impl Interpreter {
         Ok(result)
     }
 
-    fn eval_call_expr(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
-        let (_id, _call) = expr.unwrap_call();
-        todo!()
+    /// Returns the source line associated with the given node ID.
+    fn line(&self, id: NodeId) -> usize {
+        self.lines.get(&id).copied().unwrap()
+    }
+
+    /// Returns the scope for the variable use at `id`.
+    ///
+    /// Uses the resolved lexical distance to find the local scope.
+    /// If `id` has no local resolution, returns the global scope.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the resolved distance falls outside the active local scopes.
+    fn scope(&self, id: NodeId) -> &HashMap<String, Value> {
+        match self.resolution.get(&id) {
+            Some(d) => {
+                let idx = self.locals.len() - 1 - d;
+                &self.locals[idx]
+            }
+            None => &self.globals,
+        }
+    }
+
+    fn scope_mut(&mut self, id: NodeId) -> &mut HashMap<String, Value> {
+        match self.resolution.get(&id) {
+            Some(d) => {
+                let idx = self.locals.len() - 1 - d;
+                &mut self.locals[idx]
+            }
+            None => &mut self.globals,
+        }
     }
 }
 
@@ -203,6 +299,17 @@ mod tests {
         let mut interpreter = Interpreter::default();
         interpreter.lines.insert(expr.id(), 1);
         interpreter.eval(expr)
+    }
+
+    #[test]
+    fn reports_uninitialized_variable() {
+        let expr = Expr::new_ident("x");
+        let error = eval_expr(&expr).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "[line 1] UninitializedVariable: 'x' was read before it had a value"
+        );
     }
 
     #[rstest]

@@ -256,8 +256,8 @@ impl<'ast> Resolver<'ast> {
             // `unwrap` is OK because there is an initializer,
             // so there must be exactly 1 name to declare.
             let name = stmt.names.last().unwrap();
-            self.declare_var(name, id);
             self.resolve_expr(expr);
+            self.declare_var(name, id);
         } else {
             for name in &stmt.names {
                 self.declare_var(name, id);
