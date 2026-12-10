@@ -159,19 +159,49 @@ proposal and presentation.
 \section{Goals}
 \label{sec:goals}
 
+In our proposal we set three levels of goals. We list them below with
+their status at the time of writing; Section~5 discusses the results in
+more detail.
+% TODO(after code freeze): update every status below.
+
 \subsection{Minimum Goal}
-\placeholder{The minimum goal as stated in the proposal, then whether
-we achieved it, partly achieved it, or did not.}
+A working interpreter for variables, expressions, conditionals, and
+loops, with error reports that include line numbers, and three checks in
+Alphalyzer: syntax errors, undefined items, and unused items.
+
+\noindent\textbf{Status: partly achieved.} The lexer and parser are
+complete and report syntax errors with line numbers. The parser also
+recovers after an error, so a single run reports every syntax error in a
+file rather than stopping at the first one. The interpreter evaluates
+expressions, but statement execution was still in progress, and the
+undefined-item and unused-item checks were not yet implemented.
 
 \subsection{Target Goal}
-\placeholder{The target goal as stated in the proposal, then status.}
+Function definitions and calls in the interpreter, a control flow graph
+(CFG) built from the abstract syntax tree (AST), and five AST-based
+checks: duplicate declarations, unused parameters, wrong arity,
+unreachable statements, and loops without a \texttt{break}.
+
+\noindent\textbf{Status: partly achieved.} Function definitions,
+parameters, and calls are parsed into the AST, but they are not yet
+executed by the interpreter. The CFG and the five checks were not
+implemented.
 
 \subsection{Reach Goal}
-\placeholder{The reach goal as stated in the proposal, then status.}
+CFG-based checks for unreachable blocks and possibly uninitialized
+variables, and richer diagnostics with column numbers and highlighted
+source.
+
+\noindent\textbf{Status: not achieved.}
 
 \subsection{How Our Goals Changed}
-\placeholder{Two or three sentences on what we cut or reordered and why.
-Keep it short; Section 5 has the details.}
+Our goals themselves did not change, but our priorities did. Building a
+front end that could handle every statement form, recover from errors,
+and stay correct while three people changed it in parallel took longer
+than we planned, and we chose to make it reliable and well tested before
+moving on. As a result, most of our time went into the lexer and parser,
+and the interpreter and analyzer started later than our timeline
+assumed.
 
 % =====================================================================
 \section{Syntax and Semantics}
