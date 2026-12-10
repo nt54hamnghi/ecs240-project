@@ -207,45 +207,262 @@ assumed.
 \section{Syntax and Semantics}
 
 \subsection{Grammar}
-\placeholder{Full grammar, updated to match the final parser (for
-example, let with several names and an optional initializer). Note that
-whitespace and // comments are skipped by the lexer.}
+The grammar below is the one our parser implements. It is based on
+Nystrom's \emph{Crafting
+Interpreters}~\cite{crafting-grammar,crafting-expressions} and on
+M{\o}ller and Schwartzbach's \emph{Static Program
+Analysis}~\cite{moller-schwartzbach-spa}. Compared with the proposal,
+we made two changes. First, only variable declarations and function
+definitions may appear at the top level; all other statements must be
+inside a function. Second, a \texttt{let} statement either declares
+several variables without values or declares one variable with an
+initial value.
 
-\subsection{Example Program}
-\placeholder{One additional example program, different from the one in
-Section 1.2, ideally one that exercises functions, loop and break.}
+\begin{Verbatim}[fontsize=\footnotesize,baselinestretch=0.95]
+<prog>        ::= <stmt>*
+<stmt>        ::= <let-stmt> | <func-stmt>
+<func-stmt>   ::= "fun" IDENT "(" <params>? ")" <block>
+<params>      ::= IDENT ("," IDENT)*
+<block>       ::= "{" <item-stmt>* "}"
+<item-stmt>   ::= <let-stmt> | <assign-stmt> | <if-stmt> | <loop-stmt>
+                | <break-stmt> | <return-stmt> | <expr-stmt>
+<let-stmt>    ::= "let" IDENT ("," IDENT)* ";" | "let" IDENT "=" <expr> ";"
+<assign-stmt> ::= IDENT "=" <expr> ";"
+<if-stmt>     ::= "if" "(" <expr> ")" <block> ("else" <block>)?
+<loop-stmt>   ::= "loop" <block>
+<break-stmt>  ::= "break" ";"
+<return-stmt> ::= "return" <expr>? ";"
+<expr-stmt>   ::= <expr> ";"
+<expr>        ::= <or>
+<or>          ::= <or> "|" <and> | <and>
+<and>         ::= <and> "&" <equality> | <equality>
+<equality>    ::= <equality> ("==" | "!=") <comparison> | <comparison>
+<comparison>  ::= <comparison> (">" | ">=" | "<" | "<=") <term> | <term>
+<term>        ::= <term> ("+" | "-") <factor> | <factor>
+<factor>      ::= <factor> ("*" | "/") <unary> | <unary>
+<unary>       ::= ("!" | "-") <unary> | <primary>
+<primary>     ::= INT | "true" | "false" | IDENT | "(" <expr> ")"
+                | IDENT "(" <args>? ")"
+<args>        ::= <expr> ("," <expr>)*
+\end{Verbatim}
+
+\noindent \texttt{IDENT} is a letter or underscore followed by letters,
+digits, or underscores, and is not one of the case-sensitive keywords
+\texttt{let}, \texttt{fun}, \texttt{if}, \texttt{else}, \texttt{loop},
+\texttt{break}, \texttt{return}, \texttt{true}, \texttt{false}.
+\texttt{INT} is a sequence of decimal digits. Whitespace and \texttt{//}
+line comments are skipped by the lexer.
+
+\subsection{Example Programs}
+The first program below uses a global variable, two functions, and a
+loop. The function \texttt{count\_evens} has no local variable named
+\texttt{count}, so the assignment inside it updates the global one. The
+second program shows how \texttt{while} and \texttt{for} loops are
+written in Alpha with \texttt{loop} and \texttt{break}.
+
+\noindent\begin{minipage}[t]{0.52\linewidth}
+\begin{Verbatim}[fontsize=\footnotesize]
+let count = 0;
+
+fun is_even(n) {
+  return n / 2 * 2 == n;
+}
+
+fun count_evens(limit) {
+  let i;
+  i = 0;
+  loop {
+    if (i >= limit) { break; }
+    if (is_even(i)) {
+      count = count + 1;
+    }
+    i = i + 1;
+  }
+  return count;
+}
+
+let evens = count_evens(10);
+// evens = 5, count = 5
+\end{Verbatim}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\linewidth}
+\begin{Verbatim}[fontsize=\footnotesize]
+fun loops(n, done) {
+  // while (!done) { done = true; }
+  loop {
+    if (done) { break; }
+    done = true;
+  }
+
+  // for (i = 0; i < n; i = i + 1) {}
+  let i = 0;
+  loop {
+    if (i >= n) { break; }
+    i = i + 1;
+  }
+  return i;
+}
+\end{Verbatim}
+\end{minipage}
 
 \subsection{Semantics}
 \label{sec:semantics}
-\placeholder{Define the semantics as a set of (INPUT, prog, OUTPUT)
-triples. Aim for 1 to 2 pages.}
+% TODO(team): confirm the design choices marked (*) below; the others
+% are already what the interpreter code does.
 
 \subsubsection{Inputs and Outputs}
-\placeholder{State exactly what INPUT and OUTPUT are for Alpha (for
-example, OUTPUT is the printed values plus either normal termination or
-a runtime error with a line number).}
+An Alpha program reads no input, so \texttt{INPUT} is always empty
+($\varepsilon$). Its observable result is the final value of every
+global variable, or the first error it raises. We define
+\[
+S = \{(\varepsilon, \texttt{prog}, \texttt{OUTPUT})\},
+\qquad
+\texttt{OUTPUT} \in (\mathit{Var} \rightharpoonup V_\bot)
+\;\cup\; \{\mathsf{err}(k, \ell)\},
+\]
+where $V_\bot$ is defined below, $k$ is an error kind, and $\ell$ is the
+source line of the statement or expression that failed. A program whose
+execution never ends (for example, a \texttt{loop} that never reaches
+\texttt{break}) has no triple in $S$.
+% TODO(after team decision on print): if print is added, OUTPUT also
+% includes the sequence of printed values.
 
-\subsubsection{Values and Environments}
-\placeholder{Values: integers and booleans. Environment: global scope
-plus the current function scope; lookup order.}
+\subsubsection{Values and States}
+A value is a 64-bit signed integer or a boolean:
+$V = \mathbb{Z}_{64} \cup \{\mathit{true}, \mathit{false}\}$, where
+$\mathbb{Z}_{64} = [-2^{63}, 2^{63}-1]$. A variable that has been
+declared but not yet assigned holds the special marker $\bot$, and
+$V_\bot = V \cup \{\bot\}$. A state is a triple $\sigma = (F, G, L)$: a
+function table $F$ mapping names to a parameter list and a body, a
+global store $G : \mathit{Var} \rightharpoonup V_\bot$, and a local store
+$L$, which is either a store of the same kind (inside a function) or
+$\circ$ (at the top level). The \emph{current scope} is $L$ inside a
+function and $G$ at the top level. Variable lookup checks $L$ first and
+then $G$:
+\[
+\mathit{look}(\sigma, x) =
+\begin{cases}
+L(x) & \text{if } L \neq \circ \text{ and } x \in \mathrm{dom}(L)\\
+G(x) & \text{else if } x \in \mathrm{dom}(G)\\
+\mathsf{err}(\mathsf{UndefinedVariable}) & \text{otherwise.}
+\end{cases}
+\]
+Blocks do not create scopes; only function calls do.$^{*}$
 
 \subsubsection{Expressions}
-\placeholder{Rule for each operator, including edge cases: division by
-zero, integer overflow, type mismatches such as 1 + true, evaluation
-order of \& and |.}
+We write $\langle e, \sigma\rangle \Downarrow \langle v, \sigma'\rangle$
+when evaluating $e$ in state $\sigma$ produces value $v$ and state
+$\sigma'$ (a function call can change global variables). If any step
+produces an error, the whole expression produces that error.
+\begin{itemize}
+    \setlength{\itemsep}{1pt}
+    \item \textbf{Literals.} $n$, \texttt{true}, and \texttt{false}
+    evaluate to themselves and do not change $\sigma$.
+    \item \textbf{Variables.} $x$ evaluates to $\mathit{look}(\sigma,
+    x)$. Reading a variable whose value is $\bot$ is the error
+    $\mathsf{UninitializedVariable}$.$^{*}$
+    \item \textbf{Operands.} For $e_1 \odot e_2$, $e_1$ is evaluated
+    first and then $e_2$. Both operands are always evaluated, including
+    for \texttt{\&} and \texttt{|}, so there is no short-circuiting.
+    \item \textbf{Arithmetic.} \texttt{+}, \texttt{-}, \texttt{*},
+    \texttt{/}, and unary \texttt{-} require integers. Division
+    truncates toward zero ($-7 / 3 = -2$). A divisor of $0$ gives
+    $\mathsf{DivisionByZero}$, and a result outside $\mathbb{Z}_{64}$
+    gives $\mathsf{IntegerOverflow}$.
+    \item \textbf{Comparison.} \texttt{==}, \texttt{!=}, \texttt{<},
+    \texttt{<=}, \texttt{>}, \texttt{>=} require two integers and return
+    a boolean. Booleans cannot be compared with \texttt{==}; this is the
+    current behavior of our interpreter.
+    \item \textbf{Logic.} \texttt{!}, \texttt{\&}, \texttt{|} require
+    booleans and have their usual meaning.
+    \item \textbf{Types.} There are no implicit conversions. Any operand
+    of the wrong type, such as \texttt{1 + true}, gives
+    $\mathsf{ValueConversion}$.
+    \item \textbf{Calls.} For $f(e_1, \dots, e_n)$: if $f \notin
+    \mathrm{dom}(F)$ the result is $\mathsf{UndefinedFunction}$; if $f$
+    has $m \neq n$ parameters it is $\mathsf{ArityMismatch}$. Otherwise
+    the arguments are evaluated left to right to $v_1, \dots, v_n$, and
+    the body runs in the state $(F, G, \{x_i \mapsto v_i\})$, so the
+    callee sees its own parameters and the globals, never the caller's
+    locals. If the body ends with $\mathsf{return}(v)$, the call
+    evaluates to $v$ with the updated globals. If the body ends without
+    returning a value, the call has no value; using it inside a larger
+    expression is the error $\mathsf{MissingReturnValue}$, while an
+    expression statement such as \texttt{f();} is allowed.$^{*}$
+\end{itemize}
 
 \subsubsection{Statements}
-\placeholder{Rule for each statement: let, assignment, if-else, loop,
-break, return, expression statement. Edge cases: assigning to an
-undeclared name, break outside a loop, return outside a function.}
+We write $\langle s, \sigma\rangle \Downarrow \langle \sigma', c\rangle$,
+where the completion $c$ is $\mathsf{normal}$, $\mathsf{break}$, or
+$\mathsf{return}(v)$ for a value $v$ or no value. A block runs its
+statements in order and stops at the first statement whose completion
+is not $\mathsf{normal}$, passing that completion on. Errors propagate
+in the same way.
+\begin{itemize}
+    \setlength{\itemsep}{1pt}
+    \item \textbf{\texttt{let $x_1, \dots, x_n$;}} binds each $x_i$ to
+    $\bot$ in the current scope. \textbf{\texttt{let $x$ = $e$;}}
+    evaluates $e$ to $v$ and binds $x$ to $v$. Declaring a name that
+    already exists in the current scope is
+    $\mathsf{DuplicateDeclaration}$.$^{*}$
+    \item \textbf{\texttt{$x$ = $e$;}} evaluates $e$ to $v$ and updates
+    $x$ in $L$ if it is declared there, otherwise in $G$; if $x$ is in
+    neither, the result is $\mathsf{UndefinedVariable}$.
+    \item \textbf{\texttt{if ($e$) $B_1$ else $B_2$}} evaluates $e$,
+    which must be a boolean, and runs $B_1$ if it is \textit{true} and
+    $B_2$ otherwise. A missing \texttt{else} acts as an empty block.
+    \item \textbf{\texttt{loop $B$}} runs $B$ repeatedly. A
+    $\mathsf{break}$ completion ends the loop with $\mathsf{normal}$; a
+    $\mathsf{return}$ completion ends the loop and is passed on.
+    \item \textbf{\texttt{break;}} completes with $\mathsf{break}$, and
+    \textbf{\texttt{return $e$?;}} completes with $\mathsf{return}$ of
+    the value of $e$, or of no value. A $\mathsf{break}$ that reaches the
+    end of a function body is $\mathsf{BreakOutsideLoop}$.
+    \item \textbf{\texttt{$e$;}} evaluates $e$ and discards the result.
+    \item \textbf{\texttt{fun $f$($x_1, \dots, x_m$) $B$}} adds $f \mapsto
+    ((x_1, \dots, x_m), B)$ to $F$. A function exists only after its
+    definition has run, so a top-level \texttt{let} can call only
+    functions defined above it; a function body may call itself.$^{*}$
+\end{itemize}
 
-\subsubsection{Functions and Calls}
-\placeholder{Calls, argument binding, wrong arity, return with and
-without a value, calling an undefined function.}
+\noindent\textbf{Programs.} A program $s_1 \dots s_n$ starts in
+$\sigma_0 = (\emptyset, \emptyset, \circ)$ and runs its top-level
+statements in order. There is no implicit \texttt{main}: functions run
+only when called. If every statement completes, \texttt{OUTPUT} is the
+final global store $G$; otherwise it is the first error. For example,
+the left program in Section~3.2 produces $\{\texttt{count} \mapsto 5,
+\texttt{evens} \mapsto 5\}$.
 
 \subsubsection{Errors and Warnings}
-\placeholder{Which problems are runtime errors (the program stops) and
-which are analyzer warnings (the program still runs).}
+An \emph{error} means a program has no meaning: either the parser
+rejects it, or running it produces $\mathsf{err}(k, \ell)$. A
+\emph{warning} marks a program that runs but probably contains a
+mistake. Table~\ref{tab:checks} lists every problem Alpha reports.
+% TODO(team): confirm this split and which analyzer checks exist.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X l l@{}}
+\toprule
+Problem & Detected by & Kind \\
+\midrule
+Invalid syntax & Parser & Error \\
+Undefined variable or function & Interpreter, analyzer & Error \\
+Wrong number of arguments & Interpreter, analyzer & Error \\
+Duplicate declaration in one scope & Interpreter, analyzer & Error \\
+Type mismatch, division by zero, overflow & Interpreter & Error \\
+Reading an unassigned variable & Interpreter & Error \\
+\texttt{break} outside a loop & Interpreter & Error \\
+Unused variable, function, or parameter & Analyzer & Warning \\
+Unreachable statement & Analyzer & Warning \\
+Loop with no \texttt{break} & Analyzer & Warning \\
+\bottomrule
+\end{tabularx}
+\caption{Problems reported in Alpha, where they are detected, and
+whether they are errors or warnings.}
+\label{tab:checks}
+\end{table}
 
 % =====================================================================
 \section{Implementation}
