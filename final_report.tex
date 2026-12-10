@@ -1,0 +1,301 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+
+% ECS 240 Final Project Report
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{enumerate}
+
+\usepackage[left=1.5in,right=1.5in,top=1in,bottom=1in]{geometry}
+
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks,
+    linkcolor={red!50!black},
+    citecolor={blue!50!black},
+    urlcolor={blue!80!black}
+}
+
+\usepackage{booktabs,tabularx}
+\usepackage{fancyvrb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+
+\newcommand{\placeholder}[1]{\par\noindent\textit{[TODO: #1]}\par}
+
+\begin{document}
+
+\title{\vspace{-0.7874in}Alpha and Alphalyzer: Designing a Language and Its Analysis Tools}
+\author{Chang Nguyen \and Nirak Choun \and Nguyen Ho}
+\date{}
+
+\maketitle
+
+% Page budget: minimum 6 FULL pages, maximum 10 pages, references
+% excluded (hard limits). Do not change font, margins or spacing.
+% Only these 7 sections are allowed; subsections may be added.
+% Anything extra goes in an appendix (may not be graded). Aim for about 8.
+%   1 Intro ~1.25 | 2 Goals ~0.5 | 3 Syntax & Semantics ~2.5
+%   4 Implementation ~1.5 | 5 Results ~1.25 | 6 Contributions ~0.5
+%   7 Conclusions ~0.5
+
+% =====================================================================
+\section{Introduction and Motivation}
+
+\subsection{Problem Domain and Motivation}
+Static program analysis finds problems in code without running it. Much
+of what it finds is not a crash but code that quietly costs effort: a
+variable that is never read, a function that is never called, or a
+statement that can never execute. Cassieri et al.\ found that developers
+kept modifying unused or unreachable methods in Java desktop
+applications, which means dead code carries a real maintenance
+cost~\cite{paper1}. Finding such code is only half of the problem.
+Feng et al.\ showed that deciding whether a piece of code is reachable
+depends on the constraints along each execution path~\cite{source3},
+so a useful tool should also explain \emph{why} something is a problem.
+
+These two observations shaped our project. We wanted to build a small
+language and a checker for it whose main goal is clear diagnostics:
+every message should say what is wrong, where it is, and why.
+% TODO(after team decision on print): if print is added, describe the
+% ASCII art target application here (grader suggestion); otherwise
+% mention it as future work in Section 7.
+
+\subsection{Proposed Language}
+\label{sec:proposed-language}
+We designed \textbf{Alpha}, a small imperative language with two value
+types, integers and booleans. It supports arithmetic (\texttt{+},
+\texttt{-}, \texttt{*}, \texttt{/}, unary \texttt{-}), comparison
+(\texttt{==}, \texttt{!=}, \texttt{>}, \texttt{>=}, \texttt{<},
+\texttt{<=}), and boolean operators (\texttt{!}, \texttt{\&},
+\texttt{|}), with parentheses for grouping. Control flow uses
+\texttt{if}--\texttt{else} and a single looping construct, \texttt{loop},
+which repeats its body until a \texttt{break}. We chose not to include
+\texttt{while} or \texttt{for}, because both can be written with
+\texttt{loop} and \texttt{break} (Section~3), and a single loop form
+keeps both the interpreter and the analyzer simpler. Programs are made of
+top-level variable declarations and function definitions. Functions
+cannot be nested, and a variable is looked up first in the current
+function's scope and then in the global scope.
+
+The program below computes $1 + 2 + \dots + n$ with a loop and stores
+the result for $n = 10$ in a global variable.
+
+\begin{Verbatim}[fontsize=\small]
+fun sum(n) {
+  let total = 0;
+  let i = 1;
+  loop {
+    if (i > n) {
+      break;
+    }
+    total = total + i;
+    i = i + 1;
+  }
+  return total;
+}
+
+let result = sum(10);   // result is 55
+\end{Verbatim}
+
+\subsection{Proposed Tool}
+Alongside the language, we set out to build two tools that share one
+front end (a lexer and a parser): an \textbf{interpreter} that runs Alpha
+programs, and \textbf{Alphalyzer}, a static analyzer that reports
+problems without running the program. Both are reached through one
+command-line program, \texttt{alpha}, with two commands:
+\texttt{alpha run} executes a file (or opens a REPL), and
+\texttt{alpha check} parses a file, runs the analyzer, and collects every
+diagnostic before reporting them together. Diagnostics are therefore
+produced each time the user runs \texttt{check}, not in real time while
+editing.
+% TODO(after code freeze): one or two sentences on what was actually
+% completed (front end done; interpreter and analyzer status).
+
+\subsection{Scope and Related Work}
+Most research on static analysis focuses on making analyses faster or
+more precise on large code bases. Muthuraman et al.\ surveyed 146 papers
+on optimizing static analyses for speed, memory, and
+precision~\cite{muthuraman2026landscape}. Our project works at a much
+smaller scale and has a different priority: on a small language, we
+care most about diagnostics that are easy to understand. Chou et al.\
+proposed techniques to help engineers diagnose why code is unreachable
+in hardware verification~\cite{paper2}. Their focus on explaining
+unreachability, rather than only reporting it, is the closest in spirit
+to Alphalyzer, although we use much simpler techniques suited to
+Alpha.
+
+\subsection{Response to Proposal Feedback}
+We made the following changes in response to the feedback on our
+proposal and presentation.
+\begin{itemize}
+    \setlength{\itemsep}{0pt}
+    \item \textbf{Semantics.} Instead of defining Alpha only through a
+    reference interpreter, Section~3 gives the semantics as a set of
+    $(\texttt{INPUT}, \texttt{prog}, \texttt{OUTPUT})$ triples defined by
+    evaluation rules, and states our design choices explicitly, such as
+    the value of a declared but unassigned variable and what happens on
+    division by zero.
+    \item \textbf{Parser versus analyzer checks.} Section~3 lists every
+    problem Alpha reports, which component detects it, and whether it is
+    an error or a warning.
+    % TODO(after team decision): confirm error/warning split.
+    \item \textbf{Choosing checks.} \texttt{alpha check} runs all checks
+    and collects all diagnostics in one pass.
+    % TODO(after team decision): say whether flags to disable checks exist.
+    \item \textbf{Loop-only design.} Section~3 shows how \texttt{while}
+    and \texttt{for} loops can be written with \texttt{loop} and
+    \texttt{break}, which answers a question raised during the
+    presentation.
+    \item \textbf{Motivation.} We made the motivation more specific in
+    Section~1.1.
+    % TODO(after team decision): mention ASCII art if print is added.
+\end{itemize}
+
+% =====================================================================
+\section{Goals}
+\label{sec:goals}
+
+\subsection{Minimum Goal}
+\placeholder{The minimum goal as stated in the proposal, then whether
+we achieved it, partly achieved it, or did not.}
+
+\subsection{Target Goal}
+\placeholder{The target goal as stated in the proposal, then status.}
+
+\subsection{Reach Goal}
+\placeholder{The reach goal as stated in the proposal, then status.}
+
+\subsection{How Our Goals Changed}
+\placeholder{Two or three sentences on what we cut or reordered and why.
+Keep it short; Section 5 has the details.}
+
+% =====================================================================
+\section{Syntax and Semantics}
+
+\subsection{Grammar}
+\placeholder{Full grammar, updated to match the final parser (for
+example, let with several names and an optional initializer). Note that
+whitespace and // comments are skipped by the lexer.}
+
+\subsection{Example Program}
+\placeholder{One additional example program, different from the one in
+Section 1.2, ideally one that exercises functions, loop and break.}
+
+\subsection{Semantics}
+\label{sec:semantics}
+\placeholder{Define the semantics as a set of (INPUT, prog, OUTPUT)
+triples. Aim for 1 to 2 pages.}
+
+\subsubsection{Inputs and Outputs}
+\placeholder{State exactly what INPUT and OUTPUT are for Alpha (for
+example, OUTPUT is the printed values plus either normal termination or
+a runtime error with a line number).}
+
+\subsubsection{Values and Environments}
+\placeholder{Values: integers and booleans. Environment: global scope
+plus the current function scope; lookup order.}
+
+\subsubsection{Expressions}
+\placeholder{Rule for each operator, including edge cases: division by
+zero, integer overflow, type mismatches such as 1 + true, evaluation
+order of \& and |.}
+
+\subsubsection{Statements}
+\placeholder{Rule for each statement: let, assignment, if-else, loop,
+break, return, expression statement. Edge cases: assigning to an
+undeclared name, break outside a loop, return outside a function.}
+
+\subsubsection{Functions and Calls}
+\placeholder{Calls, argument binding, wrong arity, return with and
+without a value, calling an undefined function.}
+
+\subsubsection{Errors and Warnings}
+\placeholder{Which problems are runtime errors (the program stops) and
+which are analyzer warnings (the program still runs).}
+
+% =====================================================================
+\section{Implementation}
+
+\subsection{Tool and Language Selection}
+\placeholder{Rust, edition 2024, and why.}
+
+\subsection{Incorporating Existing Tools}
+\placeholder{Crates used (thiserror, color\_eyre, clap, rstest, and any
+others) and what we built from scratch.}
+
+\subsection{Architecture of Our Code}
+\placeholder{Updated diagram and module tree of the final code. Mark
+which components are implemented and which are not.}
+
+\subsection{Development}
+\placeholder{Main modules and functions: lexer, AST types, Pratt parser
+for expressions, statement parsing, interpreter, analyzer. Which were
+the most substantial.}
+
+\subsection{Challenges}
+\placeholder{Addressed challenges (for example, merge conflicts and a
+broken main branch, operator precedence in the Pratt parser) and
+unaddressed challenges (what we could not finish and why).}
+
+% =====================================================================
+\section{Results}
+
+\subsection{Running Our Implementation}
+\placeholder{What happens when you run the code. Show real input and
+output: one program that works end to end, and one that produces an
+error or diagnostic. Copy the actual terminal output. State the overall
+punchline and give one test case that shows everything worked.}
+
+\subsection{Features Completed and Not Completed}
+\placeholder{Short table: feature, status (done, partial, not done),
+notes. Document honestly any unimplemented code, known bugs, and any
+unsound or incomplete analysis.}
+
+\subsection{Comparison with Our Goals}
+\placeholder{Tie back to the goals in Section 2 and the introduction:
+which goals we completed and which we did not.}
+
+\subsection{Effort}
+\placeholder{Weeks spent per component, lines of code (count with
+tokei or wc), number of tests and pull requests.}
+
+% =====================================================================
+\section{Contribution Statement}
+
+\subsection{Contributors}
+\placeholder{Two to three sentences per member: components built,
+participation in meetings, and which proposal and report sections each
+person helped write.}
+\begin{itemize}
+    \item \textbf{Chang Nguyen:} \placeholder{}
+    \item \textbf{Nirak Choun:} \placeholder{}
+    \item \textbf{Nguyen Ho:} \placeholder{}
+\end{itemize}
+
+\subsection{AI Statement}
+\placeholder{Required. How we used AI tools, for which parts, in what
+manner, and what they were and were not helpful for.}
+
+% =====================================================================
+\section{Conclusions}
+\placeholder{Our honest experience: what we learned, whether we enjoyed
+it, the most interesting or surprising part, the most difficult part,
+what we would do differently, whether we will continue, which features
+we would tackle next, and any constructive feedback on how the project
+was structured.}
+
+% =====================================================================
+% At least 5 citations, at least 3 of them research papers or textbooks.
+% Cite each one in the text with \cite{...}.
+\renewcommand{\refname}{References Cited}
+\begingroup
+\raggedright
+\bibliographystyle{plain}
+\bibliography{citation}
+\endgroup
+
+\end{document}
