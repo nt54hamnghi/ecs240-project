@@ -94,6 +94,72 @@ impl Expr {
     pub fn new_call(callee: String, args: Vec<Expr>) -> Self {
         Self::new(ExprKind::Call(CallExpr { callee, args }))
     }
+
+    /// Returns the node ID and the borrowed integer value.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`ExprKind::Integer`].
+    pub fn unwrap_integer(&self) -> (NodeId, &i64) {
+        let ExprKind::Integer(value) = &self.kind else {
+            panic!();
+        };
+        (self.id, value)
+    }
+
+    /// Returns the node ID and the borrowed boolean value.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`ExprKind::Boolean`].
+    pub fn unwrap_bool(&self) -> (NodeId, &bool) {
+        let ExprKind::Boolean(value) = &self.kind else {
+            panic!();
+        };
+        (self.id, value)
+    }
+
+    /// Returns the node ID and the identifier name as a string slice.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`ExprKind::Ident`].
+    pub fn unwrap_ident(&self) -> (NodeId, &str) {
+        let ExprKind::Ident(name) = &self.kind else {
+            panic!();
+        };
+        (self.id, name)
+    }
+
+    /// Returns the node ID and the borrowed unary expression.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`ExprKind::Unary`].
+    pub fn unwrap_unary(&self) -> (NodeId, &UnaryExpr) {
+        let ExprKind::Unary(expr) = &self.kind else {
+            panic!();
+        };
+        (self.id, expr)
+    }
+
+    /// Returns the node ID and the borrowed binary expression.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`ExprKind::Binary`].
+    pub fn unwrap_binary(&self) -> (NodeId, &BinaryExpr) {
+        let ExprKind::Binary(expr) = &self.kind else {
+            panic!();
+        };
+        (self.id, expr)
+    }
+
+    /// Returns the node ID and the borrowed call expression.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`ExprKind::Call`].
+    pub fn unwrap_call(&self) -> (NodeId, &CallExpr) {
+        let ExprKind::Call(expr) = &self.kind else {
+            panic!();
+        };
+        (self.id, expr)
+    }
 }
 
 #[derive(Debug, Clone)]

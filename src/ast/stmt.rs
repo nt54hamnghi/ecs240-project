@@ -69,6 +69,83 @@ impl Stmt {
     pub fn new_fun(name: String, params: Vec<String>, body: Block) -> Self {
         Self::new(StmtKind::Fun(FunStmt { name, params, body }))
     }
+
+    /// Returns the node ID and the borrowed let statement.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`StmtKind::Let`].
+    pub fn unwrap_let(&self) -> (NodeId, &LetStmt) {
+        let StmtKind::Let(stmt) = &self.kind else {
+            panic!();
+        };
+        (self.id, stmt)
+    }
+
+    /// Returns the node ID and the borrowed assignment.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`StmtKind::Assign`].
+    pub fn unwrap_assign(&self) -> (NodeId, &AssignStmt) {
+        let StmtKind::Assign(stmt) = &self.kind else {
+            panic!();
+        };
+        (self.id, stmt)
+    }
+
+    /// Returns the node ID and the borrowed if statement.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`StmtKind::If`].
+    pub fn unwrap_if(&self) -> (NodeId, &IfStmt) {
+        let StmtKind::If(stmt) = &self.kind else {
+            panic!();
+        };
+        (self.id, stmt)
+    }
+
+    /// Returns the node ID and the borrowed loop statement.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`StmtKind::Loop`].
+    pub fn unwrap_loop(&self) -> (NodeId, &LoopStmt) {
+        let StmtKind::Loop(stmt) = &self.kind else {
+            panic!();
+        };
+        (self.id, stmt)
+    }
+
+    /// Returns the node ID and the borrowed return statement.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`StmtKind::Return`].
+    pub fn unwrap_return(&self) -> (NodeId, &ReturnStmt) {
+        let StmtKind::Return(stmt) = &self.kind else {
+            panic!();
+        };
+        (self.id, stmt)
+    }
+
+    /// Returns the node ID and the borrowed expression statement.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`StmtKind::Expr`].
+    pub fn unwrap_expr(&self) -> (NodeId, &ExprStmt) {
+        let StmtKind::Expr(stmt) = &self.kind else {
+            panic!();
+        };
+        (self.id, stmt)
+    }
+
+    /// Returns the node ID and the borrowed function declaration.
+    ///
+    /// # Panics
+    /// Panics if the kind differs from [`StmtKind::Fun`].
+    pub fn unwrap_fun(&self) -> (NodeId, &FunStmt) {
+        let StmtKind::Fun(stmt) = &self.kind else {
+            panic!();
+        };
+        (self.id, stmt)
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 
-use crate::ast::expr::{self, Expr, ExprKind};
-use crate::ast::stmt::{self, Block, Stmt, StmtKind};
+use crate::ast::expr::{Expr, ExprKind};
+use crate::ast::stmt::{Block, Stmt, StmtKind};
 use crate::ast::{Ast, NodeId};
 use crate::error::{KindContext, Located, LocationContext};
 
@@ -228,31 +228,30 @@ impl<'ast> Resolver<'ast> {
     }
 
     fn resolve_stmt(&mut self, stmt: &Stmt) {
-        let id = stmt.id();
         match stmt.kind() {
-            StmtKind::Let(let_stmt) => self.resolve_let_stmt(let_stmt, id),
-            StmtKind::Assign(assign_stmt) => self.resolve_assign_stmt(assign_stmt, id),
-            StmtKind::If(if_stmt) => self.resolve_if_stmt(if_stmt),
-            StmtKind::Loop(loop_stmt) => self.resolve_loop_stmt(loop_stmt),
+            StmtKind::Let(_) => self.resolve_let_stmt(stmt),
+            StmtKind::Assign(_) => self.resolve_assign_stmt(stmt),
+            StmtKind::If(_) => self.resolve_if_stmt(stmt),
+            StmtKind::Loop(_) => self.resolve_loop_stmt(stmt),
             StmtKind::Break => {}
-            StmtKind::Return(return_stmt) => self.resolve_return_stmt(return_stmt),
-            StmtKind::Expr(expr_stmt) => self.resolve_expr_stmt(expr_stmt),
-            StmtKind::Fun(fun_stmt) => self.resolve_fun_stmt(fun_stmt, id),
+            StmtKind::Return(_) => self.resolve_return_stmt(stmt),
+            StmtKind::Expr(_) => self.resolve_expr_stmt(stmt),
+            StmtKind::Fun(_) => self.resolve_fun_stmt(stmt),
         }
     }
 
     fn resolve_expr(&mut self, expr: &Expr) {
-        let id = expr.id();
         match expr.kind() {
             ExprKind::Integer(_) | ExprKind::Boolean(_) => {}
-            ExprKind::Ident(ident) => self.resolve_ident(ident, id, true),
-            ExprKind::Unary(unary) => self.resolve_unary_expr(unary),
-            ExprKind::Binary(binary) => self.resolve_binary_expr(binary),
-            ExprKind::Call(call) => self.resolve_call_expr(call, id),
+            ExprKind::Ident(_) => self.resolve_ident(expr),
+            ExprKind::Unary(_) => self.resolve_unary_expr(expr),
+            ExprKind::Binary(_) => self.resolve_binary_expr(expr),
+            ExprKind::Call(_) => self.resolve_call_expr(expr),
         }
     }
 
-    fn resolve_let_stmt(&mut self, stmt: &stmt::LetStmt, id: NodeId) {
+    fn resolve_let_stmt(&mut self, stmt: &Stmt) {
+        let (id, stmt) = stmt.unwrap_let();
         if let Some(expr) = &stmt.init {
             // `unwrap` is OK because there is an initializer,
             // so there must be exactly 1 name to declare.
@@ -266,12 +265,14 @@ impl<'ast> Resolver<'ast> {
         }
     }
 
-    fn resolve_assign_stmt(&mut self, assign_stmt: &stmt::AssignStmt, id: NodeId) {
-        self.resolve_expr(&assign_stmt.value);
-        self.resolve_ident(&assign_stmt.name, id, false);
+    fn resolve_assign_stmt(&mut self, stmt: &Stmt) {
+        let (id, stmt) = stmt.unwrap_assign();
+        self.resolve_expr(&stmt.value);
+        self.resolve_var(&stmt.name, id, false);
     }
 
-    fn resolve_if_stmt(&mut self, stmt: &stmt::IfStmt) {
+    fn resolve_if_stmt(&mut self, stmt: &Stmt) {
+        let (_, stmt) = stmt.unwrap_if();
         self.resolve_expr(&stmt.cond);
         self.resolve_block(&stmt.then_block);
         if let Some(else_block) = &stmt.else_block {
@@ -279,21 +280,25 @@ impl<'ast> Resolver<'ast> {
         }
     }
 
-    fn resolve_loop_stmt(&mut self, stmt: &stmt::LoopStmt) {
+    fn resolve_loop_stmt(&mut self, stmt: &Stmt) {
+        let (_, stmt) = stmt.unwrap_loop();
         self.resolve_block(&stmt.body);
     }
 
-    fn resolve_return_stmt(&mut self, stmt: &stmt::ReturnStmt) {
+    fn resolve_return_stmt(&mut self, stmt: &Stmt) {
+        let (_, stmt) = stmt.unwrap_return();
         if let Some(expr) = &stmt.value {
             self.resolve_expr(expr);
         }
     }
 
-    fn resolve_expr_stmt(&mut self, stmt: &stmt::ExprStmt) {
+    fn resolve_expr_stmt(&mut self, stmt: &Stmt) {
+        let (_, stmt) = stmt.unwrap_expr();
         self.resolve_expr(&stmt.expr);
     }
 
-    fn resolve_fun_stmt(&mut self, stmt: &stmt::FunStmt, id: NodeId) {
+    fn resolve_fun_stmt(&mut self, stmt: &Stmt) {
+        let (id, stmt) = stmt.unwrap_fun();
         // The function's name are declared up front at the top level.
         self.enter();
         for name in &stmt.params {
@@ -305,7 +310,12 @@ impl<'ast> Resolver<'ast> {
         self.exit();
     }
 
-    fn resolve_ident(&mut self, ident: &str, id: NodeId, is_read: bool) {
+    fn resolve_ident(&mut self, expr: &Expr) {
+        let (id, ident) = expr.unwrap_ident();
+        self.resolve_var(ident, id, true);
+    }
+
+    fn resolve_var(&mut self, ident: &str, id: NodeId, is_read: bool) {
         if let Some(d) = self.resolve_local(ident, is_read) {
             self.resolution.insert(id, d);
             return;
@@ -322,16 +332,19 @@ impl<'ast> Resolver<'ast> {
         self.errors.push(error);
     }
 
-    fn resolve_unary_expr(&mut self, expr: &expr::UnaryExpr) {
+    fn resolve_unary_expr(&mut self, expr: &Expr) {
+        let (_, expr) = expr.unwrap_unary();
         self.resolve_expr(&expr.operand);
     }
 
-    fn resolve_binary_expr(&mut self, expr: &expr::BinaryExpr) {
+    fn resolve_binary_expr(&mut self, expr: &Expr) {
+        let (_, expr) = expr.unwrap_binary();
         self.resolve_expr(&expr.left);
         self.resolve_expr(&expr.right);
     }
 
-    fn resolve_call_expr(&mut self, expr: &expr::CallExpr, id: NodeId) {
+    fn resolve_call_expr(&mut self, expr: &Expr) {
+        let (id, expr) = expr.unwrap_call();
         self.resolve_callee(&expr.callee, id);
         for arg in &expr.args {
             self.resolve_expr(arg);
