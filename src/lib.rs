@@ -8,5 +8,6 @@ mod resolver;
 mod token;
 pub mod value;
 
-pub use interpreter::{Interpreter, interpret};
-pub use parser::{analyze, parse};
+pub use interpreter::interpret;
+pub use parser::parse;
+pub use resolver::analyze;

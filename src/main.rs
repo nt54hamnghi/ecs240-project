@@ -3,7 +3,7 @@ use std::path::Path;
 
 use clap::Parser;
 
-use alpha_lang::{Interpreter, analyze, interpret, parse};
+use alpha_lang::{analyze, interpret, parse};
 use cli::{Cli, Command};
 
 mod cli;
@@ -71,7 +71,8 @@ fn check(path: &Path) -> color_eyre::Result<()> {
     let source = std::fs::read_to_string(path)?;
 
     // Collect ast and parsing diagnostic
-    let result = analyze(&source);
+    let ast = parse(&source)?;
+    let (warns, errors) = analyze(&ast);
 
     //TODO: Perform static analysis on the AST and collect diagnostics
     // let analysis_diagnostics = analyzer::analyze(&ast);

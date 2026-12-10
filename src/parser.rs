@@ -12,11 +12,9 @@ use crate::lexer::{self, Lexer};
 use crate::token::{self, Token, TokenKind};
 
 pub fn parse(source: &str) -> color_eyre::Result<Ast> {
-    analyze(source).map_err(color_eyre::Report::from)
-}
-
-pub fn analyze(source: &str) -> Result<Ast, ErrorGroup> {
-    Parser::new(source).parse()
+    Parser::new(source)
+        .parse()
+        .map_err(color_eyre::Report::from)
 }
 
 #[derive(Debug, thiserror::Error)]

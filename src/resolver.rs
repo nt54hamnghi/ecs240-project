@@ -6,7 +6,19 @@ use crate::ast::{Ast, NodeId};
 use crate::error::{KindContext, Located, LocationContext};
 
 pub fn resolve(ast: &Ast) -> Result<Resolution, ErrorGroup> {
-    Resolver::resolve(ast)
+    let mut resolver = Resolver::new(ast);
+    resolver.resolve();
+    if !resolver.errors.is_empty() {
+        Err(resolver.errors)
+    } else {
+        Ok(resolver.resolution)
+    }
+}
+
+pub fn analyze(ast: &Ast) -> (WarningGroup, ErrorGroup) {
+    let mut resolver = Resolver::new(ast);
+    resolver.resolve();
+    (resolver.warns, resolver.errors)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +41,55 @@ impl KindContext for Error {
             Self::NotCallable(_) => "NotCallable",
             Self::NotAVariable(_) => "NotAVariable",
         }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Warning {
+    #[error("'{0}' is already declared in this scope")]
+    DuplicateDecl(String),
+    #[error("'{0}' is never read")]
+    Unused(String),
+}
+
+impl KindContext for Warning {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::DuplicateDecl(_) => "DuplicateDeclaration",
+            Self::Unused(_) => "UnusedBinding",
+        }
+    }
+}
+
+impl<'ast> Resolver<'ast> {
+    fn undef_var(&self, name: impl Into<String>, id: NodeId) -> Located<Error> {
+        let line = self.ast.line(id);
+        Error::UndefinedVar(name.into()).on(line)
+    }
+
+    fn undef_fun(&self, name: impl Into<String>, id: NodeId) -> Located<Error> {
+        let line = self.ast.line(id);
+        Error::UndefinedFun(name.into()).on(line)
+    }
+
+    fn not_callable(&self, name: impl Into<String>, id: NodeId) -> Located<Error> {
+        let line = self.ast.line(id);
+        Error::NotCallable(name.into()).on(line)
+    }
+
+    fn not_var(&self, name: impl Into<String>, id: NodeId) -> Located<Error> {
+        let line = self.ast.line(id);
+        Error::NotAVariable(name.into()).on(line)
+    }
+
+    fn dup_decl(&self, name: impl Into<String>, id: NodeId) -> Located<Warning> {
+        let line = self.ast.line(id);
+        Warning::DuplicateDecl(name.into()).on(line)
+    }
+
+    fn unused(&self, name: impl Into<String>, id: NodeId) -> Located<Warning> {
+        let line = self.ast.line(id);
+        Warning::Unused(name.into()).on(line)
     }
 }
 
@@ -66,7 +127,11 @@ type Scope = HashMap<String, Usage>;
 // Maps local variable usages to their lexical distance.
 type Resolution = HashMap<NodeId, usize>;
 
+// A group of located errors produced during name resolution.
 type ErrorGroup = crate::error::ErrorGroup<Located<Error>>;
+
+// A group of located warnings produced during name resolution.
+type WarningGroup = crate::error::ErrorGroup<Located<Warning>>;
 
 #[derive(Debug)]
 struct Resolver<'ast> {
@@ -75,35 +140,35 @@ struct Resolver<'ast> {
     scopes: Vec<Scope>,
     resolution: Resolution,
     errors: ErrorGroup,
+    warns: WarningGroup,
 }
 
 impl<'ast> Resolver<'ast> {
-    fn resolve(ast: &'ast Ast) -> Result<Resolution, ErrorGroup> {
-        let mut this = Self {
+    fn new(ast: &'ast Ast) -> Self {
+        Self {
             ast: &ast,
             globals: HashMap::new(),
             scopes: Vec::new(),
             resolution: HashMap::new(),
             errors: ErrorGroup::new(),
-        };
+            warns: WarningGroup::new(),
+        }
+    }
+
+    fn resolve(&mut self) {
+        let stmts = self.ast.stmts();
 
         // Declare all function names up front so calls
         // can refer to functions defined later.
-        for s in ast.stmts() {
+        for s in stmts {
             if let StmtKind::Fun(fun_stmt) = s.kind() {
-                this.declare_fun(&fun_stmt.name);
+                self.declare_fun(&fun_stmt.name, s.id());
             }
         }
 
-        for s in ast.stmts() {
-            this.resolve_stmt(s);
+        for s in stmts {
+            self.resolve_stmt(s);
         }
-
-        if !this.errors.is_empty() {
-            return Err(this.errors);
-        }
-
-        Ok(this.resolution)
     }
 
     fn resolve_block(&mut self, block: &Block) {
@@ -117,14 +182,14 @@ impl<'ast> Resolver<'ast> {
     fn resolve_stmt(&mut self, stmt: &Stmt) {
         let id = stmt.id();
         match stmt.kind() {
-            StmtKind::Let(let_stmt) => self.resolve_let_stmt(let_stmt),
+            StmtKind::Let(let_stmt) => self.resolve_let_stmt(let_stmt, id),
             StmtKind::Assign(assign_stmt) => self.resolve_assign_stmt(assign_stmt, id),
             StmtKind::If(if_stmt) => self.resolve_if_stmt(if_stmt),
             StmtKind::Loop(loop_stmt) => self.resolve_loop_stmt(loop_stmt),
             StmtKind::Break => {}
             StmtKind::Return(return_stmt) => self.resolve_return_stmt(return_stmt),
             StmtKind::Expr(expr_stmt) => self.resolve_expr_stmt(expr_stmt),
-            StmtKind::Fun(fun_stmt) => self.resolve_fun_stmt(fun_stmt),
+            StmtKind::Fun(fun_stmt) => self.resolve_fun_stmt(fun_stmt, id),
         }
     }
 
@@ -139,16 +204,16 @@ impl<'ast> Resolver<'ast> {
         }
     }
 
-    fn resolve_let_stmt(&mut self, stmt: &stmt::LetStmt) {
+    fn resolve_let_stmt(&mut self, stmt: &stmt::LetStmt, id: NodeId) {
         if let Some(expr) = &stmt.init {
             // `unwrap` is OK because there is an initializer,
             // so there must be exactly 1 name to declare.
             let name = stmt.names.last().unwrap();
-            self.declare_var(name);
+            self.declare_var(name, id);
             self.resolve_expr(expr);
         } else {
             for name in &stmt.names {
-                self.declare_var(name);
+                self.declare_var(name, id);
             }
         }
     }
@@ -180,11 +245,11 @@ impl<'ast> Resolver<'ast> {
         self.resolve_expr(&stmt.expr);
     }
 
-    fn resolve_fun_stmt(&mut self, stmt: &stmt::FunStmt) {
+    fn resolve_fun_stmt(&mut self, stmt: &stmt::FunStmt, id: NodeId) {
         // The function's name are declared up front at the top level.
         self.enter();
         for name in &stmt.params {
-            self.declare_var(name);
+            self.declare_var(name, id);
         }
         for stmt in &stmt.body {
             self.resolve_stmt(stmt);
@@ -199,11 +264,11 @@ impl<'ast> Resolver<'ast> {
         }
 
         let error = match self.globals.get(ident) {
-            Some(usage) if usage.kind == DeclKind::Fun => Error::NotAVariable(ident.into()),
+            Some(usage) if usage.kind == DeclKind::Fun => self.not_var(ident, id),
             Some(_) => return,
-            None => Error::UndefinedVar(ident.into()),
+            None => self.undef_var(ident, id),
         };
-        self.errors.push(error.on(self.ast.line(id)));
+        self.errors.push(error);
     }
 
     fn resolve_unary_expr(&mut self, expr: &expr::UnaryExpr) {
@@ -234,21 +299,23 @@ impl<'ast> Resolver<'ast> {
         self.scopes.pop().unwrap()
     }
 
-    fn declare(&mut self, name: impl Into<String>, kind: DeclKind) {
-        let scope = self.current_scope();
+    fn declare(&mut self, name: &str, kind: DeclKind, id: NodeId) {
         let usage = match kind {
             DeclKind::Fun => Usage::new_fun(),
             DeclKind::Var => Usage::new_var(),
         };
-        scope.insert(name.into(), usage);
+        if self.current_scope().insert(name.into(), usage).is_some() {
+            let warning = self.dup_decl(name, id);
+            self.warns.push(warning);
+        }
     }
 
-    fn declare_fun(&mut self, name: impl Into<String>) {
-        self.declare(name, DeclKind::Fun);
+    fn declare_fun(&mut self, name: &str, id: NodeId) {
+        self.declare(name, DeclKind::Fun, id);
     }
 
-    fn declare_var(&mut self, name: impl Into<String>) {
-        self.declare(name, DeclKind::Var);
+    fn declare_var(&mut self, name: &str, id: NodeId) {
+        self.declare(name, DeclKind::Var, id);
     }
 
     fn resolve_local(&mut self, name: &str) -> Option<usize> {
@@ -264,16 +331,15 @@ impl<'ast> Resolver<'ast> {
     }
 
     fn resolve_callee(&mut self, ident: &str, id: NodeId) {
-        let line = self.ast.line(id);
         let err = match self.resolve_local(ident) {
-            Some(_) => Error::NotCallable(ident.into()),
+            Some(_) => self.not_callable(ident, id),
             None => match self.globals.get(ident) {
-                Some(usage) if usage.kind == DeclKind::Var => Error::NotCallable(ident.into()),
+                Some(usage) if usage.kind == DeclKind::Var => self.not_callable(ident, id),
                 Some(_) => return,
-                None => Error::UndefinedFun(ident.into()),
+                None => self.undef_fun(ident, id),
             },
         };
-        self.errors.push(err.on(line));
+        self.errors.push(err);
     }
 }
 
@@ -286,7 +352,7 @@ mod tests {
     fn forward_call() {
         let ast = parse("fun f() { g(); } fun g() {}").unwrap();
 
-        assert!(Resolver::resolve(&ast).unwrap().is_empty());
+        assert!(resolve(&ast).unwrap().is_empty());
     }
 
     #[rstest]
@@ -299,13 +365,13 @@ mod tests {
     fn no_local_distances(#[case] source: &str) {
         let ast = parse(source).unwrap();
 
-        assert!(Resolver::resolve(&ast).unwrap().is_empty());
+        assert!(resolve(&ast).unwrap().is_empty());
     }
 
     #[test]
     fn assignment_distances() {
         let ast = parse("fun f(x, y) { x = y; }").unwrap();
-        let res = Resolver::resolve(&ast).unwrap();
+        let res_map = resolve(&ast).unwrap();
         let StmtKind::Fun(fun) = ast.stmts()[0].kind() else {
             panic!("expected a function");
         };
@@ -315,7 +381,7 @@ mod tests {
         };
 
         assert_eq!(
-            res,
+            res_map,
             HashMap::from([(assign_stmt.id(), 0), (assign.value.id(), 0)])
         );
     }
@@ -325,7 +391,7 @@ mod tests {
     #[case::shadowed("fun f(x) { if (true) { let x; return x; } }", 0)]
     fn nested_read_distance(#[case] source: &str, #[case] distance: usize) {
         let ast = parse(source).unwrap();
-        let res = Resolver::resolve(&ast).unwrap();
+        let res_map = resolve(&ast).unwrap();
         let StmtKind::Fun(fun) = ast.stmts()[0].kind() else {
             panic!("expected a function");
         };
@@ -337,7 +403,7 @@ mod tests {
         };
 
         assert_eq!(
-            res,
+            res_map,
             HashMap::from([(ret.value.as_ref().unwrap().id(), distance)])
         );
     }
@@ -375,9 +441,32 @@ mod tests {
     )]
     fn resolve_error(#[case] source: &str, #[case] expected: &[&str]) {
         let ast = parse(source).unwrap();
-        let errors = Resolver::resolve(&ast).unwrap_err();
+        let errors = resolve(&ast).unwrap_err();
         let messages: Vec<_> = errors.iter().map(ToString::to_string).collect();
 
         assert_eq!(messages, expected);
+    }
+
+    #[rstest]
+    #[case::local(
+        "fun f() {\nlet x = 1;\nlet x = 2;\nreturn x;\n}",
+        &["[line 3] DuplicateDeclaration: 'x' is already declared in this scope"]
+    )]
+    #[case::parameter(
+        "fun f(x) {\nlet x;\n}",
+        &["[line 2] DuplicateDeclaration: 'x' is already declared in this scope"]
+    )]
+    #[case::function(
+        "fun f() {}\nfun f() {}",
+        &["[line 2] DuplicateDeclaration: 'f' is already declared in this scope"]
+    )]
+    #[case::shadowing("fun f(x) { if (true) { let x; return x; } }", &[])]
+    fn duplicate_decl(#[case] source: &str, #[case] expected: &[&str]) {
+        let ast = parse(source).unwrap();
+        let (warns, errors) = analyze(&ast);
+        let messages: Vec<_> = warns.iter().map(ToString::to_string).collect();
+
+        assert_eq!(messages, expected);
+        assert!(errors.is_empty());
     }
 }
