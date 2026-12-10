@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::{self, Display};
 use std::ops::Deref;
@@ -114,6 +115,10 @@ impl<E> ErrorGroup<E> {
 
     pub fn merge(&mut self, other: Self) {
         self.extend(other.0);
+    }
+
+    pub(crate) fn sort_by(&mut self, compare: impl FnMut(&E, &E) -> Ordering) {
+        self.0.sort_by(compare);
     }
 }
 

@@ -18,6 +18,12 @@ pub fn resolve(ast: &Ast) -> Result<Resolution, ErrorGroup> {
 pub fn analyze(ast: &Ast) -> (WarningGroup, ErrorGroup) {
     let mut resolver = Resolver::new(ast);
     resolver.resolve();
+    resolver.warns.sort_by(|a, b| {
+        a.line()
+            .cmp(&b.line())
+            .then_with(|| a.error.kind().cmp(b.error.kind()))
+            .then_with(|| a.error.name().cmp(b.error.name()))
+    });
     (resolver.warns, resolver.errors)
 }
 
@@ -49,14 +55,25 @@ pub enum Warning {
     #[error("'{0}' is already declared in this scope")]
     DuplicateDecl(String),
     #[error("'{0}' is never read")]
-    Unused(String),
+    UnusedVar(String),
+    #[error("'{0}' is never called")]
+    UnusedFun(String),
+}
+
+impl Warning {
+    fn name(&self) -> &str {
+        match self {
+            Self::DuplicateDecl(name) | Self::UnusedVar(name) | Self::UnusedFun(name) => name,
+        }
+    }
 }
 
 impl KindContext for Warning {
     fn kind(&self) -> &'static str {
         match self {
             Self::DuplicateDecl(_) => "DuplicateDeclaration",
-            Self::Unused(_) => "UnusedBinding",
+            Self::UnusedVar(_) => "UnusedVariable",
+            Self::UnusedFun(_) => "UnusedFunction",
         }
     }
 }
@@ -87,9 +104,13 @@ impl<'ast> Resolver<'ast> {
         Warning::DuplicateDecl(name.into()).on(line)
     }
 
-    fn unused(&self, name: impl Into<String>, id: NodeId) -> Located<Warning> {
-        let line = self.ast.line(id);
-        Warning::Unused(name.into()).on(line)
+    fn unused(&self, name: &str, usage: &Usage) -> Located<Warning> {
+        let line = self.ast.line(usage.id);
+        let warning = match usage.kind {
+            DeclKind::Var => Warning::UnusedVar(name.into()),
+            DeclKind::Fun => Warning::UnusedFun(name.into()),
+        };
+        warning.on(line)
     }
 }
 
@@ -101,20 +122,23 @@ enum DeclKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Usage {
+    id: NodeId,
     used: bool,
     kind: DeclKind,
 }
 
 impl Usage {
-    fn new_fun() -> Self {
+    fn new_fun(id: NodeId) -> Self {
         Self {
+            id,
             used: false,
             kind: DeclKind::Fun,
         }
     }
 
-    fn new_var() -> Self {
+    fn new_var(id: NodeId) -> Self {
         Self {
+            id,
             used: false,
             kind: DeclKind::Var,
         }
@@ -169,6 +193,8 @@ impl<'ast> Resolver<'ast> {
         for s in stmts {
             self.resolve_stmt(s);
         }
+
+        self.check_unused_globals();
     }
 
     fn resolve_block(&mut self, block: &Block) {
@@ -197,7 +223,7 @@ impl<'ast> Resolver<'ast> {
         let id = expr.id();
         match expr.kind() {
             ExprKind::Integer(_) | ExprKind::Boolean(_) => {}
-            ExprKind::Ident(ident) => self.resolve_ident(ident, id),
+            ExprKind::Ident(ident) => self.resolve_ident(ident, id, true),
             ExprKind::Unary(unary) => self.resolve_unary_expr(unary),
             ExprKind::Binary(binary) => self.resolve_binary_expr(binary),
             ExprKind::Call(call) => self.resolve_call_expr(call, id),
@@ -220,7 +246,7 @@ impl<'ast> Resolver<'ast> {
 
     fn resolve_assign_stmt(&mut self, assign_stmt: &stmt::AssignStmt, id: NodeId) {
         self.resolve_expr(&assign_stmt.value);
-        self.resolve_ident(&assign_stmt.name, id);
+        self.resolve_ident(&assign_stmt.name, id, false);
     }
 
     fn resolve_if_stmt(&mut self, stmt: &stmt::IfStmt) {
@@ -257,15 +283,18 @@ impl<'ast> Resolver<'ast> {
         self.exit();
     }
 
-    fn resolve_ident(&mut self, ident: &str, id: NodeId) {
-        if let Some(d) = self.resolve_local(ident) {
+    fn resolve_ident(&mut self, ident: &str, id: NodeId, is_read: bool) {
+        if let Some(d) = self.resolve_local(ident, is_read) {
             self.resolution.insert(id, d);
             return;
         }
 
-        let error = match self.globals.get(ident) {
+        let error = match self.globals.get_mut(ident) {
             Some(usage) if usage.kind == DeclKind::Fun => self.not_var(ident, id),
-            Some(_) => return,
+            Some(usage) => {
+                usage.used |= is_read;
+                return;
+            }
             None => self.undef_var(ident, id),
         };
         self.errors.push(error);
@@ -296,13 +325,14 @@ impl<'ast> Resolver<'ast> {
     }
 
     fn exit(&mut self) -> Scope {
+        self.check_unused();
         self.scopes.pop().unwrap()
     }
 
     fn declare(&mut self, name: &str, kind: DeclKind, id: NodeId) {
         let usage = match kind {
-            DeclKind::Fun => Usage::new_fun(),
-            DeclKind::Var => Usage::new_var(),
+            DeclKind::Fun => Usage::new_fun(id),
+            DeclKind::Var => Usage::new_var(id),
         };
         if self.current_scope().insert(name.into(), usage).is_some() {
             let warning = self.dup_decl(name, id);
@@ -318,11 +348,11 @@ impl<'ast> Resolver<'ast> {
         self.declare(name, DeclKind::Var, id);
     }
 
-    fn resolve_local(&mut self, name: &str) -> Option<usize> {
+    fn resolve_local(&mut self, name: &str, is_read: bool) -> Option<usize> {
         let mut distance = None;
         for (i, scope) in self.scopes.iter_mut().rev().enumerate() {
             if let Some(usage) = scope.get_mut(name) {
-                usage.used = true;
+                usage.used |= is_read;
                 distance = Some(i);
                 break;
             }
@@ -331,15 +361,39 @@ impl<'ast> Resolver<'ast> {
     }
 
     fn resolve_callee(&mut self, ident: &str, id: NodeId) {
-        let err = match self.resolve_local(ident) {
+        let err = match self.resolve_local(ident, true) {
             Some(_) => self.not_callable(ident, id),
-            None => match self.globals.get(ident) {
+            None => match self.globals.get_mut(ident) {
                 Some(usage) if usage.kind == DeclKind::Var => self.not_callable(ident, id),
-                Some(_) => return,
+                Some(usage) => {
+                    usage.used = true;
+                    return;
+                }
                 None => self.undef_fun(ident, id),
             },
         };
         self.errors.push(err);
+    }
+
+    fn check_unused(&mut self) {
+        let mut warns = Vec::new();
+        let scope: &HashMap<String, Usage> = self.scopes.last().unwrap();
+        for (name, usage) in scope {
+            if !usage.used {
+                warns.push(self.unused(name, usage));
+            }
+        }
+        self.warns.extend(warns);
+    }
+
+    fn check_unused_globals(&mut self) {
+        let mut warns = Vec::new();
+        for (name, usage) in &self.globals {
+            if !usage.used {
+                warns.push(self.unused(name, usage));
+            }
+        }
+        self.warns.extend(warns);
     }
 }
 
@@ -464,9 +518,79 @@ mod tests {
     fn duplicate_decl(#[case] source: &str, #[case] expected: &[&str]) {
         let ast = parse(source).unwrap();
         let (warns, errors) = analyze(&ast);
+        let messages: Vec<_> = warns
+            .iter()
+            .filter(|warn| matches!(&warn.error, Warning::DuplicateDecl(_)))
+            .map(ToString::to_string)
+            .collect();
+
+        assert_eq!(messages, expected);
+        assert!(errors.is_empty());
+    }
+
+    #[rstest]
+    #[case::local_write(
+        "fun f() {\nlet x;\nx = 1;\n}",
+        &[
+            "[line 1] UnusedFunction: 'f' is never called",
+            "[line 2] UnusedVariable: 'x' is never read",
+        ]
+    )]
+    #[case::global_write(
+        "let x;\nfun f() { x = 1; }",
+        &[
+            "[line 1] UnusedVariable: 'x' is never read",
+            "[line 2] UnusedFunction: 'f' is never called",
+        ]
+    )]
+    #[case::read_then_write(
+        "fun f(x) { x; x = 1; }",
+        &["[line 1] UnusedFunction: 'f' is never called"]
+    )]
+    #[case::global_read_and_call(
+        "let x = 1;\nfun f() { g(x); }\nfun g(a) { return a; }",
+        &["[line 2] UnusedFunction: 'f' is never called"]
+    )]
+    fn unused(#[case] source: &str, #[case] expected: &[&str]) {
+        let ast = parse(source).unwrap();
+        let (warns, errors) = analyze(&ast);
         let messages: Vec<_> = warns.iter().map(ToString::to_string).collect();
 
         assert_eq!(messages, expected);
+        assert!(errors.is_empty());
+    }
+
+    #[test]
+    fn failed_call_counts_as_use() {
+        let ast = parse("fun f() {\nlet x = 1;\nx();\n}").unwrap();
+        let (warns, errors) = analyze(&ast);
+        let messages: Vec<_> = warns.iter().map(ToString::to_string).collect();
+
+        assert_eq!(messages, ["[line 1] UnusedFunction: 'f' is never called"]);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(
+            errors[0].to_string(),
+            "[line 3] NotCallable: expected 'x' to be a function"
+        );
+    }
+
+    #[test]
+    fn warning_order() {
+        let ast = parse("let z, a;\nfun f() { let y; let y; }\nlet b;").unwrap();
+        let (warns, errors) = analyze(&ast);
+        let messages: Vec<_> = warns.iter().map(ToString::to_string).collect();
+
+        assert_eq!(
+            messages,
+            [
+                "[line 1] UnusedVariable: 'a' is never read",
+                "[line 1] UnusedVariable: 'z' is never read",
+                "[line 2] DuplicateDeclaration: 'y' is already declared in this scope",
+                "[line 2] UnusedFunction: 'f' is never called",
+                "[line 2] UnusedVariable: 'y' is never read",
+                "[line 3] UnusedVariable: 'b' is never read",
+            ]
+        );
         assert!(errors.is_empty());
     }
 }
