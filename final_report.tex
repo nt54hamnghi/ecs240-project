@@ -617,25 +617,101 @@ division by zero become errors instead of crashes.
 
 % =====================================================================
 \section{Results}
+% TODO(after code freeze): rerun and update outputs, table, and numbers.
 
 \subsection{Running Our Implementation}
-\placeholder{What happens when you run the code. Show real input and
-output: one program that works end to end, and one that produces an
-error or diagnostic. Copy the actual terminal output. State the overall
-punchline and give one test case that shows everything worked.}
+The front end works end to end. Because the reporting step of
+\texttt{alpha check} was not finished, we ran the parser through the
+library's public \texttt{analyze} function, which returns either an AST
+or every syntax error found. All example programs in this report parse
+without errors. The file below contains four mistakes: a missing
+semicolon, a missing \texttt{)}, an incomplete expression, and an
+\texttt{if} condition without parentheses.
+
+\noindent\begin{minipage}[t]{0.40\linewidth}
+\begin{Verbatim}[fontsize=\footnotesize,numbers=left,numbersep=4pt]
+let total = 0
+
+fun add(a, b {
+  return a + b;
+}
+
+fun main() {
+  let x = 1 +;
+  if x > 0 { x = 2; }
+}
+\end{Verbatim}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.57\linewidth}
+\begin{Verbatim}[fontsize=\scriptsize]
+[line 1] SyntaxError: expected ';'
+         (in 'let' statement)
+[line 3] SyntaxError: expected ')'
+         (in function declaration)
+[line 8] SyntaxError: expected an
+         expression, found ';'
+         (in 'let' statement)
+[line 9] SyntaxError: expected '('
+         (in 'if' statement)
+4 syntax errors
+\end{Verbatim}
+\end{minipage}
+
+\medskip
+\noindent All four errors are reported in one run, each with its line
+and the statement it occurred in, because the parser recovers at the
+next statement boundary after each error. Running a program with
+\texttt{alpha run} currently stops with a ``not yet implemented''
+message, because statement execution is unfinished. Expression
+evaluation is covered by unit tests instead: for example, $-7 / 3$
+evaluates to $-2$, while \texttt{1 + true}, division by zero, and
+negating the smallest 64-bit integer each produce the expected error.
+In total, \textbf{326 unit tests pass}.
+
+The punchline of our work is a complete and well-tested front end for
+Alpha that reports every syntax error in a file in one pass, with a
+precise semantics (Section~3) ready to guide the interpreter and
+analyzer, but without a working interpreter or analyzer yet.
 
 \subsection{Features Completed and Not Completed}
-\placeholder{Short table: feature, status (done, partial, not done),
-notes. Document honestly any unimplemented code, known bugs, and any
-unsound or incomplete analysis.}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Feature & Status & Notes \\
+\midrule
+Lexer & Done & Line numbers; errors for unknown characters \\
+Parser (all statements) & Done & Pratt parsing; error recovery \\
+Functions and calls & Partial & Parsed, not executed \\
+Interpreter & Partial & Expressions only; checked arithmetic \\
+\texttt{alpha run}, REPL & Partial & Command exists; execution unfinished \\
+\texttt{alpha check} & Partial & Parses; does not print diagnostics \\
+Analyzer checks & Not done & None of the planned checks \\
+CFG, data flow analysis & Not done & \texttt{cfg.rs} is empty \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Known bugs and limits.} Integer literals larger than 64
+bits crash the parser (Section~4.5). Because no analyzer checks exist,
+we could not measure their accuracy, which was a question raised during
+our presentation. Our plan was to write test programs with known
+problems and count missed problems and false warnings.
 
 \subsection{Comparison with Our Goals}
-\placeholder{Tie back to the goals in Section 2 and the introduction:
-which goals we completed and which we did not.}
+Of the goals in Section~2, we achieved the syntax-error part of our
+minimum goal, including line numbers and recovery, and the parsing half
+of our target goal (function definitions and calls). The interpreter is
+partly done. The analyzer checks, the CFG, and the reach goals were not
+achieved.
 
 \subsection{Effort}
-\placeholder{Weeks spent per component, lines of code (count with
-tokei or wc), number of tests and pull requests.}
+We worked on the project for about five weeks, from November 7 to
+December 9. The lexer took about one week, the parser about three weeks,
+and the interpreter about one week, overlapping with the end of the
+parser work. The code base has about 3,560 lines of Rust: roughly 1,900
+lines of implementation and 1,650 lines of tests. The history contains
+94 commits and 12 merged pull requests.
 
 % =====================================================================
 \section{Contribution Statement}
