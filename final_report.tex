@@ -468,25 +468,152 @@ whether they are errors or warnings.}
 \section{Implementation}
 
 \subsection{Tool and Language Selection}
-\placeholder{Rust, edition 2024, and why.}
+We wrote the whole project in Rust (2024 edition). Rust's enums and
+pattern matching map naturally onto token kinds, AST nodes, and runtime
+values, and the compiler checks that every case is handled, which
+helps catch missing cases whenever the grammar changes. Its
+\texttt{Result} type also made error handling explicit: every function
+that can fail says so in its type. Rust's built-in unit tests let each
+module keep its tests next to its code. We used Git and GitHub for
+version control, with one branch and one pull request per feature.
 
 \subsection{Incorporating Existing Tools}
-\placeholder{Crates used (thiserror, color\_eyre, clap, rstest, and any
-others) and what we built from scratch.}
+We wrote the lexer, parser, AST, interpreter, and error reporting from
+scratch, and used four crates for supporting tasks:
+\texttt{thiserror} to define error types, \texttt{color-eyre} to report
+errors at the top level, \texttt{clap} for the command-line interface,
+and \texttt{rstest} for parameterized tests, which let one test function
+run over many input cases. A classmate suggested \texttt{miette} for
+displaying diagnostics with highlighted source. We did not adopt it in
+the time available: our errors record only line numbers, not column
+positions, so using it would first have required column tracking.
 
 \subsection{Architecture of Our Code}
-\placeholder{Updated diagram and module tree of the final code. Mark
-which components are implemented and which are not.}
+Figure~\ref{fig:arch} shows the components and their status. The lexer
+turns source text into a stream of tokens, each tagged with its line
+number. The parser consumes the tokens and builds an AST, recording the
+source line of every statement and expression so later stages can
+report where a problem occurred. The \texttt{alpha} binary connects the
+two commands to the library: \texttt{run} parses a file and passes the
+AST to the interpreter, and \texttt{check} parses a file and was meant
+to pass the AST to the analyzer.
+% TODO(after code freeze): update statuses in the figure and text.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    x=0.88cm,
+    font=\footnotesize,
+    done/.style={draw, rounded corners, fill=green!15, minimum
+      height=0.75cm, align=center, inner xsep=4pt},
+    part/.style={draw, rounded corners, fill=yellow!25, minimum
+      height=0.75cm, align=center, inner xsep=4pt},
+    todo/.style={draw, dashed, rounded corners, minimum height=0.75cm,
+      align=center, inner xsep=4pt},
+    data/.style={align=center},
+    flow/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[data] (src) at (0,0) {Source};
+\node[done] (lex) at (1.7,0) {Lexer};
+\node[done] (par) at (3.9,0) {Parser};
+\node[data] (ast) at (5.5,0) {AST};
+\node[part] (int) at (7.6,1.1) {Interpreter};
+\node[part] (chk) at (7.6,0) {Analyzer\\(\texttt{check})};
+\node[todo] (cfg) at (7.6,-1.1) {CFG + data\\flow analysis};
+\node[data] (out1) at (10.1,1.1) {Output or\\runtime error};
+\node[data] (out2) at (10.1,-0.55) {Diagnostics};
+\draw[flow] (src) -- (lex);
+\draw[flow] (lex) -- node[above, font=\scriptsize]{tokens} (par);
+\draw[flow] (par) -- (ast);
+\draw[flow] (ast.east) -- (6.2,0) |- (int.west);
+\draw[flow] (ast.east) -- (chk.west);
+\draw[flow] (ast.east) -- (6.2,0) |- (cfg.west);
+\draw[flow] (int) -- (out1);
+\draw[flow] (chk.east) -- (out2);
+\draw[flow] (cfg.east) -- (out2);
+\node[done, minimum height=0.4cm, font=\scriptsize] at (1.0,-1.75) {done};
+\node[part, minimum height=0.4cm, font=\scriptsize] at (2.3,-1.75) {partial};
+\node[todo, minimum height=0.4cm, font=\scriptsize] at (3.85,-1.75) {not started};
+\end{tikzpicture}
+\caption{Components of our implementation and their status.}
+\label{fig:arch}
+\end{figure}
+
+\noindent The code is one Rust library with a command-line front end:
+\begin{center}
+\begin{BVerbatim}[fontsize=\footnotesize]
+src/
+|-- main.rs, cli.rs     # alpha run / alpha check, REPL
+|-- token.rs, lexer.rs  # token kinds; source text to tokens
+|-- parser.rs           # tokens to AST, error recovery
+|-- ast/                # AST node types (expr.rs, stmt.rs)
+|-- error.rs            # error kinds, line locations, error groups
+|-- value.rs            # runtime values and type conversions
+|-- interpreter.rs      # expression evaluation (statements in progress)
+|-- cfg.rs              # control flow graph (empty)
+\end{BVerbatim}
+\end{center}
 
 \subsection{Development}
-\placeholder{Main modules and functions: lexer, AST types, Pratt parser
-for expressions, statement parsing, interpreter, analyzer. Which were
-the most substantial.}
+The \textbf{parser} was the largest and most difficult component, at
+about 1,800 lines including its tests. It has two parts. Expressions
+use Pratt parsing~\cite{pratt1973}, following Kladov's
+description~\cite{matklad-pratt}: each operator has a left and a right
+binding power, and one loop handles all precedence levels and makes
+every binary operator left-associative. This replaced the six separate
+grammar functions in the proposal, one per precedence level, with a
+single function and a table of binding powers. Statements use ordinary
+recursive descent, one function per grammar rule. Because an assignment
+and an expression statement can both start with an identifier, the
+parser first parses an expression and then decides: if it is a bare
+identifier followed by \texttt{=}, the statement is an assignment;
+otherwise it is an expression statement.
+
+The second substantial piece was \textbf{error handling}. Every error
+carries a kind and a source line, and errors are collected into an error
+group instead of stopping at the first one. When the parser hits a
+syntax error, it records it and skips tokens until a safe restart point:
+the next \texttt{let} or \texttt{fun} at the top level, or the next
+statement inside a block. This lets \texttt{alpha check} report every
+syntax error in a file in one run. The \textbf{lexer} is an iterator
+that produces one token at a time, and the \textbf{interpreter}
+evaluates expressions with checked integer arithmetic, so overflow and
+division by zero become errors instead of crashes.
 
 \subsection{Challenges}
-\placeholder{Addressed challenges (for example, merge conflicts and a
-broken main branch, operator precedence in the Pratt parser) and
-unaddressed challenges (what we could not finish and why).}
+\noindent\textbf{Addressed.}
+\begin{itemize}
+    \setlength{\itemsep}{0pt}
+    \item \textbf{Working in parallel.} Three people changing the same
+    parser caused repeated merge conflicts, and at one point the
+    \texttt{main} branch did not compile. We moved to short feature
+    branches merged through pull requests into a shared integration
+    branch, which kept \texttt{main} buildable.
+    \item \textbf{Error recovery.} After a syntax error, the parser has to
+    choose where to restart so that one mistake does not hide the rest
+    of the file. We restart at statement boundaries and track brace
+    depth, so the parser never resumes in the middle of a nested block.
+    \item \textbf{Assignment versus expression statements.} Our first
+    parser treated any statement starting with an identifier as an
+    assignment, so calls such as \texttt{f(1);} were rejected. Parsing an
+    expression first and then checking for \texttt{=} fixed it.
+\end{itemize}
+
+\noindent\textbf{Unaddressed.}
+\begin{itemize}
+    \setlength{\itemsep}{0pt}
+    \item \textbf{Interpreter and analyzer.} Because the front end took
+    most of our time, statement execution, function calls, and the
+    analyzer checks were not finished (Section~5).
+    \item \textbf{Large integer literals.} An integer literal too
+    large for 64 bits (for example, one with 20 digits) crashes the
+    parser instead of producing an error. The lexer accepts any digit
+    sequence, and the parser assumes it fits.
+    \item \textbf{Keeping two tools consistent.} The interpreter and
+    analyzer must agree on what a program means. We wrote the semantics
+    in Section~3 as the shared reference, but without a finished
+    analyzer we could not test this agreement.
+\end{itemize}
 
 % =====================================================================
 \section{Results}
