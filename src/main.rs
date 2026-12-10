@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 use std::path::Path;
-
+use alpha_lang::checker::AstChecker;
 use clap::Parser;
 
 use alpha_lang::{analyze, interpret, parse};
@@ -74,14 +74,20 @@ fn check(path: &Path) -> color_eyre::Result<()> {
     let ast = parse(&source)?;
     let (warns, errors) = analyze(&ast);
 
-    //TODO: Perform static analysis on the AST and collect diagnostics
-    // let analysis_diagnostics = analyzer::analyze(&ast);
-    // diagnostics.extend(analysis_diagnostics);
+    let mut checker = AstChecker::new();
+    checker.check_program(&ast);
 
-    //TODO: Report diagnostics by printing all errors and return Err
+    // Print diagnostics
+    for diagnostic in checker.diagnostics() {
+        println!("{}", diagnostic);
+    }
 
-    // Report success
-    // println!("No syntax errors found.");
+    let has_errors = checker.diagnostics().iter().any(|d| d.is_error());
 
-    Ok(())
+    if has_errors {
+        Err(color_eyre::eyre::eyre!("Errors found during checking."))
+    } else {
+        println!("No errors found during checking.");
+        Ok(())
+    }
 }
