@@ -302,8 +302,6 @@ fun loops(n, done) {
 
 \subsection{Semantics}
 \label{sec:semantics}
-% TODO(team): confirm the design choices marked (*) below; the others
-% are already what the interpreter code does.
 
 \subsubsection{Inputs and Outputs}
 Alpha has no input statements, so \texttt{INPUT} is always the empty
@@ -356,7 +354,7 @@ whole expression produces that error.
     themselves and leave $\sigma$ unchanged.
     \item \textbf{Variables.} A name $x$ evaluates to
     $\mathit{look}(\sigma, x)$. Reading a variable whose value is $\bot$
-    raises $\mathsf{UninitializedVariable}$.$^{*}$
+    raises $\mathsf{UninitializedVariable}$.
     \item \textbf{Evaluation order.} In $e_1 \odot e_2$, $e_1$ is
     evaluated before $e_2$. Both operands are always evaluated, including
     for \texttt{\&} and \texttt{|}, so these operators do not
@@ -388,7 +386,7 @@ local stack holds only the parameters. The
     updated globals. If the body ends without returning a value, the call
     has no value. Using such a call where a value is needed raises
     $\mathsf{MissingReturnValue}$, while a call on its own line, such as
-    \texttt{f();}, is allowed.$^{*}$
+    \texttt{f();}, is allowed.
 \end{itemize}
 
 \subsubsection{Statements}
@@ -405,7 +403,7 @@ Errors propagate in the same way.
     \texttt{let $x$ = $e$;} evaluates $e$ to $v$ and binds $x$ to $v$.
     Declaring a name that already exists in the current scope replaces
     the old binding, and the analyzer reports it as a
-    warning.$^{*}$
+    warning.
     \item \textbf{Assignment.} \texttt{$x$ = $e$;} evaluates $e$ to $v$
     and updates $x$ in the innermost scope of $L$ that contains it, or
     otherwise in $G$. If no scope contains $x$, it raises
@@ -631,10 +629,9 @@ lines are kept in a separate table indexed by that ID.
     not fit in 64 bits, such as a 20-digit number, crashes the parser
     instead of producing an error. The lexer accepts any sequence of
     digits, and the parser assumes the value fits in an \texttt{i64}.
-    \item \textbf{Consistency between the two tools.} The interpreter and
-    the analyzer must agree on what a program means. Section~3 gives
-    them a shared specification, but without a working interpreter we
-    could not test whether they agree.
+    \item \textbf{Consistency between the two tools.} Section~3 gives the
+    interpreter and the analyzer a shared specification, but without a
+    working interpreter we could not test whether they agree.
 \end{itemize}
 
 % =====================================================================
@@ -814,8 +811,8 @@ keeping it.
 % =====================================================================
 \section{Conclusions}
 % TODO(team): Nguyen adds 1--2 points; Nirak confirms his.
-This project taught us how much work sits between a grammar on paper and
-a front end that behaves well on real input. One lesson was about
+This project showed us how much work separates a grammar on paper from
+a front end that handles real input well. One lesson was about
 metadata. Storing source lines in a table indexed by node IDs, instead
 of inside every AST node, kept the AST small, while still letting every
 later stage report where a problem came from. Carrying that line
@@ -827,9 +824,10 @@ AST.
 
 If we did the project again, we would agree on the AST and the error
 interfaces first and start the interpreter and analyzer earlier,
-instead of building them after the parser was finished. We enjoyed
-seeing a precise semantics guide concrete design decisions, and we plan
-to continue. Our next steps are statement execution and function calls
+instead of building them after the parser was finished. We would also
+add a \texttt{nil} value to the language, so that a function without a
+\texttt{return} value could still be used in an expression. We enjoyed
+the project and plan to continue. Our next steps are statement execution and function calls
 in the interpreter, merging the arity and loop checks, connecting the
 CFG builder for unreachable-code detection, and adding a \texttt{print}
 statement. A \texttt{print} statement would also let Alpha draw ASCII
