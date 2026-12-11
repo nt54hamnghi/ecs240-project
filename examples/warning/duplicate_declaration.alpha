@@ -1,0 +1,8 @@
+fun main() {
+  let n = 1;
+  println(n);
+  let n = 2;
+  println(n);
+}
+
+// warning: [line 4] DuplicateDeclaration: 'n' is already declared in this scope

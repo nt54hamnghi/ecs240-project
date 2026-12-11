@@ -1,0 +1,6 @@
+fun main() {
+  let n = 1;
+  n = 2;
+}
+
+// warning: [line 2] UnusedVariable: 'n' is never read

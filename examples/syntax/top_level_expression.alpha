@@ -1,0 +1,5 @@
+println(42);
+
+fun main() {}
+
+// [line 1] SyntaxError: only 'let' or 'fun' are allowed as top-level items

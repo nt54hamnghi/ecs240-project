@@ -1,0 +1,10 @@
+fun main() {
+  loop {
+    loop {
+      break;
+    }
+    return;
+  }
+}
+
+// warning: [line 2] LoopWithoutBreak: loop has no 'break' targeting it

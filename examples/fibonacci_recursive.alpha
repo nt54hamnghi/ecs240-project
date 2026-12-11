@@ -1,0 +1,13 @@
+// F(0) = 0 and F(1) = 1. This example assumes 0 <= n <= 25.
+fun fib(n) {
+  if (n <= 1) {
+    return n;
+  }
+
+  return fib(n - 1) + fib(n - 2);
+}
+
+fun main() {
+  let n = 10;
+  println(fib(n));
+}

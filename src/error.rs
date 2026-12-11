@@ -1,12 +1,17 @@
+use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::{self, Display};
+use std::ops::Deref;
+
+use color_eyre::Section;
+use color_eyre::eyre::eyre;
 
 pub trait KindContext {
     fn kind(&self) -> &'static str;
 }
 
 #[derive(Debug, thiserror::Error)]
-pub struct Located<E: Error + KindContext> {
+pub struct Located<E> {
     #[source]
     pub error: E,
     context: Option<String>,
@@ -58,6 +63,11 @@ impl<E: Error + KindContext> Located<E> {
             site: self.site,
         }
     }
+
+    /// Transforms the inner error while preserving its line and site.
+    pub fn into_inner(self) -> E {
+        self.error
+    }
 }
 
 impl<E: Error + KindContext> Display for Located<E> {
@@ -95,6 +105,62 @@ pub trait LocationContext: KindContext {
 }
 
 impl<E: KindContext + Error> LocationContext for E {}
+
+#[derive(Debug)]
+pub struct ErrorGroup<E>(Vec<E>);
+
+impl<E> ErrorGroup<E> {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn push(&mut self, error: E) {
+        self.0.push(error);
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.extend(other.0);
+    }
+
+    pub(crate) fn sort_by(&mut self, compare: impl FnMut(&E, &E) -> Ordering) {
+        self.0.sort_by(compare);
+    }
+}
+
+impl<E> Deref for ErrorGroup<E> {
+    type Target = [E];
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_slice()
+    }
+}
+
+impl<E> Extend<E> for ErrorGroup<E> {
+    fn extend<T: IntoIterator<Item = E>>(&mut self, errors: T) {
+        self.0.extend(errors);
+    }
+}
+
+impl<E> From<E> for ErrorGroup<E> {
+    fn from(err: E) -> Self {
+        ErrorGroup(vec![err])
+    }
+}
+
+impl<E: Error> From<ErrorGroup<E>> for color_eyre::Report {
+    fn from(value: ErrorGroup<E>) -> Self {
+        let count = value.0.len();
+        let noun = if count == 1 { "error" } else { "errors" };
+
+        value
+            .0
+            .into_iter()
+            .fold(eyre!("{count} {noun}"), |report, error| {
+                report.section(error.to_string())
+            })
+    }
+}
 
 #[cfg(test)]
 mod tests {

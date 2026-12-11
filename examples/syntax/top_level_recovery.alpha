@@ -1,0 +1,17 @@
+fun broken(n,) {
+  loop {
+    let = 1;
+  }
+}
+
+let = 2;
+
+fun main() {
+  return 1 + ;
+}
+
+// Recovery skips the malformed function's body, including the nested 'let',
+// then resumes at the next top-level declaration.
+// [line 1] SyntaxError: expected identifier (in function declaration)
+// [line 7] SyntaxError: expected identifier (in 'let' statement)
+// [line 10] SyntaxError: expected an expression, found ';' (in 'return' statement)

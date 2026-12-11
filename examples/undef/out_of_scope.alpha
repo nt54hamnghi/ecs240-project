@@ -1,0 +1,10 @@
+fun main() {
+  if (true) {
+    let n = 1;
+    println(n);
+  }
+
+  println(n);
+}
+
+// [line 7] UndefinedVariable: unknown name 'n'

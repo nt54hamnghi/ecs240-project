@@ -1,14 +1,19 @@
+use clap::Parser;
 use std::io::{self, Write};
 use std::path::Path;
 
-use clap::Parser;
-
-use alpha_lang::{analyze, parse};
+use alpha_lang::{analyze, checker, interpret, parse};
 use cli::{Cli, Command};
 
 mod cli;
 
 fn main() -> color_eyre::Result<()> {
+    let show_debug_details = cfg!(debug_assertions);
+    color_eyre::config::HookBuilder::new()
+        .display_location_section(show_debug_details)
+        .display_env_section(show_debug_details)
+        .install()?;
+
     let args = Cli::parse();
     match args.command {
         Command::Check { path } => check(&path),
@@ -19,17 +24,16 @@ fn main() -> color_eyre::Result<()> {
     }
 }
 
-fn run() -> color_eyre::Result<()> {
-    todo!()
+fn run(source: &str) -> color_eyre::Result<()> {
+    interpret(source)
 }
 
 fn run_file(path: &Path) -> color_eyre::Result<()> {
-    todo!()
+    let source = std::fs::read_to_string(path)?;
+    run(&source)
 }
 
 fn repl() -> color_eyre::Result<()> {
-    // TODO: Initialize interpreter
-
     loop {
         // Every line starts with a ">>>", this might stay in the buffer
         print!(">>> ");
@@ -50,35 +54,32 @@ fn repl() -> color_eyre::Result<()> {
             continue;
         }
 
-        let prog = match parse(input) {
-            Ok(prog) => prog,
-            Err(err) => {
-                eprintln!("{err}");
-                continue;
-            }
-        };
-
-        // TODO: run it
+        if let Err(err) = run(input) {
+            eprintln!("{err:?}");
+            continue;
+        }
     }
 
     Ok(())
 }
 
 fn check(path: &Path) -> color_eyre::Result<()> {
-    // Read the source file
     let source = std::fs::read_to_string(path)?;
+    let ast = parse(&source)?;
+    let (warnings, errors) = analyze(&ast);
 
-    // Collect ast and parsing diagnostic
-    let (ast, mut diagnostics) = analyze(&source);
+    for warning in warnings.iter() {
+        eprintln!("warning: {warning}");
+    }
 
-    //TODO: Perform static analysis on the AST and collect diagnostics
-    // let analysis_diagnostics = analyzer::analyze(&ast);
-    // diagnostics.extend(analysis_diagnostics);
+    for warning in checker::check(&ast).iter() {
+        eprintln!("warning: {warning}");
+    }
 
-    //TODO: Report diagnostics by printing all errors and return Err
+    if !errors.is_empty() {
+        return Err(errors.into());
+    }
 
-    // Report success
-    // println!("No syntax errors found.");
-
+    println!("No errors found.");
     Ok(())
 }

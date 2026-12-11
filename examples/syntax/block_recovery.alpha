@@ -1,0 +1,18 @@
+fun main() {
+  let n = 3
+  if (true) {
+    let = 2;
+    return 1 + ;
+  } else {
+    return * 2;
+  }
+  break;
+}
+
+// Recovery resumes at the next statement or closing brace, so both branches
+// and the statement after the 'if' can contribute diagnostics.
+// [line 2] SyntaxError: expected ';' (in 'let' statement)
+// [line 4] SyntaxError: expected identifier (in 'let' statement)
+// [line 5] SyntaxError: expected an expression, found ';' (in 'return' statement)
+// [line 7] SyntaxError: expected an expression, found '*' (in 'return' statement)
+// [line 9] SyntaxError: 'break' outside of a loop (in 'break' statement)

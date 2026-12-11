@@ -1,0 +1,26 @@
+// F(0) = 0 and F(1) = 1. This example assumes 0 <= n <= 25.
+fun fib(n) {
+  if (n <= 1) {
+    return n;
+  }
+
+  let prev = 0;
+  let curr = 1;
+  let i = 1;
+
+  loop {
+    if (i == n) {
+      return curr;
+    }
+
+    let next = prev + curr;
+    prev = curr;
+    curr = next;
+    i = i + 1;
+  }
+}
+
+fun main() {
+  let n = 10;
+  println(fib(n));
+}
