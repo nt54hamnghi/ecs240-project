@@ -372,7 +372,7 @@ whole expression produces that error.
     the arguments are evaluated from left to right to $v_1, \dots, v_n$,
     and the body runs in the state $(F, G, \{x_i \mapsto v_i\})$, whose
 local stack holds only the parameters. The
-    callee therefore sees its own parameters and the globals, but never
+    callee sees only its own parameters and the globals, never
     the caller's local variables. If the body completes with
     $\mathsf{return}(v)$, the call evaluates to $v$ together with the
     updated globals. If the body ends without returning a value, the call
@@ -418,7 +418,7 @@ Errors propagate in the same way.
     its side effects and discards the result.
     \item \textbf{Function definitions.} Before the program starts,
     each \texttt{fun $f$($x_1, \dots, x_m$) $B$} adds
-    $f \mapsto ((x_1, \dots, x_m), B)$ to $F$. A function can therefore
+    $f \mapsto ((x_1, \dots, x_m), B)$ to $F$. So a function can
     be called from anywhere in the program, including code above its
     definition and its own body.
 \end{itemize}
