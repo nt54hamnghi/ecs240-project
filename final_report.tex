@@ -46,8 +46,8 @@
 
 \subsection{Problem Domain and Motivation}
 Static program analysis looks for problems in code without running it.
-A lot of what it finds will never crash a program. It is the quieter
-stuff, like a variable nobody reads, a function nobody calls, or a
+A lot of what it finds will never crash a program. It points instead to
+quieter problems, such as a variable nobody reads, a function nobody calls, or a
 statement that can never run. Cassieri et al.\ found that developers
 still modify dead methods while maintaining Java desktop applications,
 so real effort goes into code that has no effect on the
@@ -797,8 +797,8 @@ and tests, which he typed, tested, and committed himself, and to help
 structure and edit this report. Nguyen, who was new to Rust, used AI to
 explain Rust constructs in his teammates' code, to help debug, and to
 check his understanding through Socratic-style questions while
-implementing features. It helped most with
-reviewing code and with repetitive edits. It was less useful when it
+implementing features. Across the team,
+AI helped most with reviewing code and with repetitive edits. It was less useful when it
 suggested features outside our proposal, so nothing went in without
 being checked against our plan and our tests.
 
@@ -819,8 +819,8 @@ If we did the project again, we would agree on the AST and the error
 interfaces first and start the interpreter and analyzer earlier,
 instead of building them after the parser was finished. We would also
 add a \texttt{nil} value to the language, so that a function without a
-\texttt{return} value could still be used in an expression. Even so, we
-enjoyed it and plan to keep going. Our next steps are statement execution and function calls
+\texttt{return} value could still be used in an expression. Despite the delays,
+we enjoyed the project and plan to keep going. Our next steps are statement execution and function calls
 in the interpreter, merging the arity and loop checks, connecting the
 CFG builder for unreachable-code detection, and adding a \texttt{print}
 statement. A \texttt{print} statement would also let Alpha draw ASCII
