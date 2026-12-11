@@ -78,7 +78,10 @@ struct Interpreter {
 impl Interpreter {
     fn new(resolution: Resolution, lines: SourceLines) -> Self {
         Self {
-            globals: HashMap::new(),
+            globals: HashMap::from([
+                ("print".into(), Object::Builtin),
+                ("println".into(), Object::Builtin),
+            ]),
             locals: Vec::new(),
             resolution,
             lines,
@@ -87,10 +90,21 @@ impl Interpreter {
 
     pub fn interpret(source: &str) -> color_eyre::Result<()> {
         let ast = parse(source)?;
-        let res = resolve(&ast)?;
+        let resolution = resolve(&ast)?;
         let (stmts, lines) = ast.into_parts();
 
-        let mut interpreter = Interpreter::new(res, lines);
+        let mut interpreter = Interpreter::new(resolution, lines);
+
+        // Functions are visible throughout the program. Register them before
+        // executing so a call can find its function even when the declaration
+        // appears later in the source.
+        for stmt in &stmts {
+            if let StmtKind::Fun(fun_stmt) = stmt.kind() {
+                let fun = Object::Fun(Rc::clone(stmt));
+                interpreter.globals.insert(fun_stmt.name.clone(), fun);
+            }
+        }
+
         for stmt in stmts {
             interpreter.exec(&stmt)?;
         }
@@ -106,7 +120,8 @@ impl Interpreter {
             StmtKind::Break => self.exec_break_stmt(stmt),
             StmtKind::Return(_) => self.exec_return_stmt(stmt),
             StmtKind::Expr(_) => self.exec_expr_stmt(stmt),
-            StmtKind::Fun(_) => self.exec_fun_stmt(stmt),
+            // Function declarations are registered upfront before execution.
+            StmtKind::Fun(_) => Ok(()),
         }
     }
 
@@ -141,11 +156,6 @@ impl Interpreter {
 
     fn exec_expr_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
         let (_id, _stmt) = stmt.unwrap_expr();
-        todo!()
-    }
-
-    fn exec_fun_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
-        let (_id, _stmt) = stmt.unwrap_fun();
         todo!()
     }
 
