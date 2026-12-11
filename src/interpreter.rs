@@ -3,16 +3,17 @@ use std::fmt::{self, Display};
 use std::ops::Not;
 use std::rc::Rc;
 
-use crate::ast::expr::{CallExpr, Expr, ExprKind, Op};
+use crate::ast::expr::{Expr, ExprKind, Op};
 use crate::ast::stmt::{Block, FunStmt, Stmt, StmtKind};
 use crate::ast::{NodeId, SourceLines};
 use crate::error::{KindContext, Located, LocationContext};
+use crate::object::{BUILTIN_FUN_NAMES, Object};
 use crate::parse;
 use crate::resolver::{Resolution, resolve};
 use crate::value::{self, Value};
 
 pub fn interpret(source: &str) -> color_eyre::Result<()> {
-    todo!()
+    Interpreter::interpret(source)
 }
 
 #[derive(Debug)]
@@ -62,45 +63,6 @@ impl Display for Error {
     }
 }
 
-#[derive(Debug, Clone)]
-enum Object {
-    Value(Option<Value>),
-    Fun(Rc<Stmt>),
-    Builtin,
-}
-
-impl Object {
-    fn unwrap_value(self) -> Value {
-        let Self::Value(Some(value)) = self else {
-            panic!()
-        };
-        value
-    }
-
-    fn unwrap_fun(self) -> Rc<Stmt> {
-        let Self::Fun(fun) = self else { panic!() };
-        fun
-    }
-}
-
-impl From<Value> for Object {
-    fn from(value: Value) -> Self {
-        Self::Value(Some(value))
-    }
-}
-
-impl From<i64> for Object {
-    fn from(value: i64) -> Self {
-        Value::from(value).into()
-    }
-}
-
-impl From<bool> for Object {
-    fn from(value: bool) -> Self {
-        Value::from(value).into()
-    }
-}
-
 #[derive(Debug)]
 #[cfg_attr(test, derive(Default))]
 struct Interpreter {
@@ -113,10 +75,10 @@ struct Interpreter {
 impl Interpreter {
     fn new(resolution: Resolution, lines: SourceLines) -> Self {
         Self {
-            globals: HashMap::from([
-                ("print".into(), Object::Builtin),
-                ("println".into(), Object::Builtin),
-            ]),
+            globals: BUILTIN_FUN_NAMES
+                .into_iter()
+                .map(|name| (name.into(), Object::BuiltinFun(name)))
+                .collect(),
             locals: Vec::new(),
             resolution,
             lines,
@@ -135,7 +97,7 @@ impl Interpreter {
         // appears later in the source.
         for stmt in &stmts {
             if let StmtKind::Fun(fun_stmt) = stmt.kind() {
-                let fun = Object::Fun(Rc::clone(stmt));
+                let fun = Object::UserFun(Rc::clone(stmt));
                 interpreter.globals.insert(fun_stmt.name.clone(), fun);
             }
         }
@@ -150,7 +112,7 @@ impl Interpreter {
             .get("main")
             .cloned()
             .unwrap()
-            .unwrap_fun();
+            .unwrap_user_fun();
         let (_, main) = fun.unwrap_fun();
         interpreter.call_user_fun(main, Vec::new())?;
         Ok(())
@@ -297,13 +259,23 @@ impl Interpreter {
         };
 
         match obj {
-            Object::Fun(stmt) => {
+            Object::UserFun(stmt) => {
                 let (_, fun) = stmt.unwrap_fun();
                 check_arity(&fun.params, &call.args).map_err(|err| err.on(line))?;
                 let args = self.eval_call_args(&call.args)?;
                 self.call_user_fun(fun, args)
             }
-            Object::Builtin => todo!(),
+            Object::BuiltinFun(name) => match name {
+                "print" => {
+                    let args = self.eval_call_args(&call.args)?;
+                    print(&args)
+                }
+                "println" => {
+                    let args = self.eval_call_args(&call.args)?;
+                    println(&args)
+                }
+                _ => todo!(),
+            },
             _ => todo!(),
         }
     }
@@ -493,6 +465,22 @@ impl Interpreter {
     fn exit(&mut self) {
         self.locals.pop().expect("no active local scope");
     }
+}
+
+fn println(args: &[Object]) -> Result<Object, Located<Error>> {
+    let result = print(args)?;
+    println!();
+    Ok(result)
+}
+
+fn print(args: &[Object]) -> Result<Object, Located<Error>> {
+    let output = args
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(" ");
+    print!("{output}");
+    Ok(Object::Value(None))
 }
 
 fn check_arity(params: &[String], args: &[Expr]) -> Result<(), Error> {
@@ -722,7 +710,7 @@ mod tests {
                 let (_, fun) = stmt.unwrap_fun();
                 interpreter
                     .globals
-                    .insert(fun.name.clone(), Object::Fun(Rc::clone(stmt)));
+                    .insert(fun.name.clone(), Object::UserFun(Rc::clone(stmt)));
             }
 
             let (_, binding) = binding.unwrap_let();

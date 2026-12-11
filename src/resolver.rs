@@ -5,6 +5,7 @@ use crate::ast::expr::{Expr, ExprKind};
 use crate::ast::stmt::{Block, Stmt, StmtKind};
 use crate::ast::{Ast, NodeId};
 use crate::error::{KindContext, Located, LocationContext};
+use crate::object::BUILTIN_FUN_NAMES;
 
 pub fn resolve(ast: &Ast) -> Result<Resolution, ErrorGroup> {
     let mut resolver = Resolver::new(ast);
@@ -422,6 +423,7 @@ impl<'ast> Resolver<'ast> {
                     usage.used = true;
                     return;
                 }
+                None if BUILTIN_FUN_NAMES.contains(&ident) => return,
                 None => self.undef_fun(ident, id),
             },
         };
@@ -455,12 +457,6 @@ mod tests {
     use super::*;
     use crate::parser::parse;
     use rstest::rstest;
-
-    fn forward_call() {
-        let ast = parse("fun main() { g(); } fun g() {}").unwrap();
-
-        assert!(resolve(&ast).unwrap().is_empty());
-    }
 
     #[rstest]
     #[case::empty_main("fun main() {}")]

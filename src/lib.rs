@@ -3,6 +3,7 @@ mod cfg;
 pub mod error;
 mod interpreter;
 mod lexer;
+mod object;
 mod parser;
 mod resolver;
 mod token;

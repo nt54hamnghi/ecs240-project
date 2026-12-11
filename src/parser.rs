@@ -1,16 +1,12 @@
 use std::collections::HashMap;
-use std::iter::Peekable;
 use std::rc::Rc;
 
-use color_eyre::Section;
-use color_eyre::eyre::{Report, eyre};
-
-use crate::ast::expr::{self, Expr, ExprKind, Op};
-use crate::ast::stmt::{Block, Stmt};
+use crate::ast::expr::{Expr, ExprKind, Op};
+use crate::ast::stmt::Stmt;
 use crate::ast::{Ast, NodeId};
 use crate::error::{KindContext, Located, LocationContext};
 use crate::lexer::{self, Lexer};
-use crate::token::{self, Token, TokenKind};
+use crate::token::{Token, TokenKind};
 
 pub fn parse(source: &str) -> color_eyre::Result<Ast> {
     Parser::new(source)
@@ -441,7 +437,7 @@ impl<'src> Parser<'src> {
             TokenKind::Integer => self.integer(token),
             TokenKind::True | TokenKind::False => self.boolean(token),
             TokenKind::Ident => self.ident(token),
-            TokenKind::LeftParen => self.group(token)?,
+            TokenKind::LeftParen => self.group()?,
             TokenKind::Minus | TokenKind::Bang => {
                 // `unwrap` is OK because the token is known to be `-` or `!`,
                 // so it must have a prefix rule.
@@ -461,8 +457,7 @@ impl<'src> Parser<'src> {
             }
             let token = self.peek()?;
 
-            lhs = if let Some(rule) = token.postfix_rule() {
-                let Rule { lbp, .. } = rule;
+            lhs = if let Some(_rule) = token.postfix_rule() {
                 match token.kind {
                     TokenKind::LeftParen => {
                         // consume the op token
@@ -533,7 +528,7 @@ impl<'src> Parser<'src> {
     }
 
     // "(" <expr> ")" alternative of <primary>.
-    fn group(&mut self, token: Token) -> Result<Expr, Located<Error>> {
+    fn group(&mut self) -> Result<Expr, Located<Error>> {
         let expr = self.expr_bp(0)?;
         self.expect(TokenKind::RightParen)?;
         Ok(expr)
@@ -739,8 +734,9 @@ impl Token<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Located;
     use rstest::rstest;
+
+    use crate::ast::stmt::Block;
 
     mod lines {
         use super::*;
