@@ -28,6 +28,7 @@ pub enum Error {
     IntegerOverflow,
     DivisionByZero,
     UninitializedVariable(String),
+    ExpectedValue,
 }
 
 impl KindContext for Error {
@@ -37,6 +38,7 @@ impl KindContext for Error {
             Self::IntegerOverflow => "IntegerOverflow",
             Self::DivisionByZero => "DivisionByZero",
             Self::UninitializedVariable(_) => "UninitializedVariable",
+            Self::ExpectedValue => "ExpectedValue",
         }
     }
 }
@@ -50,6 +52,23 @@ impl Display for Error {
             Self::UninitializedVariable(name) => {
                 write!(f, "'{name}' was read before it had a value")
             }
+            Self::ExpectedValue => f.write_str("expected a value, found a function"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Object {
+    Value(Value),
+    Fun,
+    Builtin,
+}
+
+impl Object {
+    fn into_value(self) -> Result<Value, Error> {
+        match self {
+            Self::Value(value) => Ok(value),
+            Self::Fun | Self::Builtin => Err(Error::ExpectedValue),
         }
     }
 }
@@ -57,8 +76,8 @@ impl Display for Error {
 #[derive(Debug)]
 #[cfg_attr(test, derive(Default))]
 struct Interpreter {
-    globals: HashMap<String, Value>,
-    locals: Vec<HashMap<String, Value>>,
+    globals: HashMap<String, Object>,
+    locals: Vec<HashMap<String, Object>>,
     resolution: Resolution,
     lines: SourceLines,
 }
@@ -125,24 +144,22 @@ impl Interpreter {
         todo!()
     }
 
-    fn eval(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
-        let val = match expr.kind() {
-            ExprKind::Integer(n) => (*n).into(),
-            ExprKind::Boolean(b) => (*b).into(),
-            ExprKind::Ident(_) => self.eval_ident(expr)?,
-            ExprKind::Unary(_) => self.eval_unary_expr(expr)?,
-            ExprKind::Binary(_) => self.eval_binary_expr(expr)?,
-            ExprKind::Call(_) => self.eval_call_expr(expr)?,
-        };
-
-        Ok(val)
+    fn eval(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
+        match expr.kind() {
+            ExprKind::Integer(n) => Ok(Object::Value((*n).into())),
+            ExprKind::Boolean(b) => Ok(Object::Value((*b).into())),
+            ExprKind::Ident(_) => self.eval_ident(expr),
+            ExprKind::Unary(_) => self.eval_unary_expr(expr),
+            ExprKind::Binary(_) => self.eval_binary_expr(expr),
+            ExprKind::Call(_) => self.eval_call_expr(expr),
+        }
     }
 
-    fn eval_ident(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
+    fn eval_ident(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
         self.get_var(expr)
     }
 
-    fn get_var(&self, expr: &Expr) -> Result<Value, Located<Error>> {
+    fn get_var(&self, expr: &Expr) -> Result<Object, Located<Error>> {
         let (id, ident) = expr.unwrap_ident();
         let line = self.line(id);
         self.scope(id)
@@ -151,24 +168,27 @@ impl Interpreter {
             .ok_or_else(|| Error::UninitializedVariable(ident.to_owned()).on(line))
     }
 
-    fn set_var(&mut self, expr: &Expr, value: Value) {
+    fn set_var(&mut self, expr: &Expr, object: Object) {
         let (id, ident) = expr.unwrap_ident();
         self.scope_mut(id)
             .entry(ident.to_owned())
-            .insert_entry(value);
+            .insert_entry(object);
     }
 
-    fn eval_call_expr(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
+    fn eval_call_expr(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
         let (_id, _call) = expr.unwrap_call();
         todo!()
     }
 
-    fn eval_unary_expr(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
+    fn eval_unary_expr(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
         let (id, expr) = expr.unwrap_unary();
         let operand = self.eval(&expr.operand)?;
 
         let line = self.line(id);
-        Self::apply_unary(expr.op, operand).map_err(|err| err.on(line))
+        let operand = operand.into_value().map_err(|err| err.on(line))?;
+        Self::apply_unary(expr.op, operand)
+            .map(Object::Value)
+            .map_err(|err| err.on(line))
     }
 
     fn apply_unary(op: Op, operand: Value) -> Result<Value, Error> {
@@ -183,13 +203,17 @@ impl Interpreter {
         Ok(value)
     }
 
-    fn eval_binary_expr(&mut self, expr: &Expr) -> Result<Value, Located<Error>> {
+    fn eval_binary_expr(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
         let (id, expr) = expr.unwrap_binary();
         let left = self.eval(&expr.left)?;
         let right = self.eval(&expr.right)?;
 
         let line = self.line(id);
-        Self::apply_binary(expr.op, left, right).map_err(|err| err.on(line))
+        let left = left.into_value().map_err(|err| err.on(line))?;
+        let right = right.into_value().map_err(|err| err.on(line))?;
+        Self::apply_binary(expr.op, left, right)
+            .map(Object::Value)
+            .map_err(|err| err.on(line))
     }
 
     fn apply_binary(op: Op, left: Value, right: Value) -> Result<Value, Error> {
@@ -269,7 +293,7 @@ impl Interpreter {
     /// # Panics
     ///
     /// Panics if the resolved distance falls outside the active local scopes.
-    fn scope(&self, id: NodeId) -> &HashMap<String, Value> {
+    fn scope(&self, id: NodeId) -> &HashMap<String, Object> {
         match self.resolution.get(&id) {
             Some(d) => {
                 let idx = self.locals.len() - 1 - d;
@@ -279,7 +303,7 @@ impl Interpreter {
         }
     }
 
-    fn scope_mut(&mut self, id: NodeId) -> &mut HashMap<String, Value> {
+    fn scope_mut(&mut self, id: NodeId) -> &mut HashMap<String, Object> {
         match self.resolution.get(&id) {
             Some(d) => {
                 let idx = self.locals.len() - 1 - d;
@@ -295,7 +319,7 @@ mod tests {
     use super::*;
     use rstest::rstest;
 
-    fn eval_expr(expr: &Expr) -> Result<Value, Located<Error>> {
+    fn eval_expr(expr: &Expr) -> Result<Object, Located<Error>> {
         let mut interpreter = Interpreter::default();
         interpreter.lines.insert(expr.id(), 1);
         interpreter.eval(expr)
@@ -321,7 +345,7 @@ mod tests {
     fn evaluates_unary_expr(#[case] op: Op, #[case] operand: Expr, #[case] expected: Value) {
         let expr = Expr::new_unary(op, operand);
 
-        assert_eq!(eval_expr(&expr).unwrap(), expected);
+        assert_eq!(eval_expr(&expr).unwrap(), Object::Value(expected));
     }
 
     #[rstest]
@@ -364,7 +388,7 @@ mod tests {
         let expr = Expr::new_binary(left.into(), op, right.into());
 
         let result = eval_expr(&expr).unwrap();
-        assert_eq!(result, Value::Integer(expected));
+        assert_eq!(result, Object::Value(Value::Integer(expected)));
     }
 
     #[rstest]
@@ -389,7 +413,7 @@ mod tests {
         let expr = Expr::new_binary(left.into(), op, right.into());
 
         let result = eval_expr(&expr).unwrap();
-        assert_eq!(result, Value::Boolean(expected));
+        assert_eq!(result, Object::Value(Value::Boolean(expected)));
     }
 
     #[rstest]
@@ -410,7 +434,7 @@ mod tests {
         let expr = Expr::new_binary(left.into(), op, right.into());
 
         let result = eval_expr(&expr).unwrap();
-        assert_eq!(result, Value::Boolean(expected));
+        assert_eq!(result, Object::Value(Value::Boolean(expected)));
     }
 
     #[rstest]
