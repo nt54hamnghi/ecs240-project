@@ -45,10 +45,10 @@
 \section{Introduction and Motivation}
 
 \subsection{Problem Domain and Motivation}
-Static program analysis finds problems in code without running it. Many
-of these problems are not crashes but maintenance costs, such as
-variables that are never read, functions that are never called, and
-statements that can never run. Cassieri et al.\ found that developers
+Static program analysis looks for problems in code without running it.
+A lot of what it finds will never crash a program. It is the quieter
+stuff, like a variable nobody reads, a function nobody calls, or a
+statement that can never run. Cassieri et al.\ found that developers
 still modify dead methods while maintaining Java desktop applications,
 so real effort goes into code that has no effect on the
 program~\cite{paper1}. Finding dead code is only part of the problem,
@@ -57,10 +57,10 @@ depends on the constraints along each execution path~\cite{source3}. A
 tool that only marks a line as unreachable leaves the developer to work
 out why, so a useful diagnostic should also explain the reason.
 
-These two observations shaped our project. Rather than aiming for scale
-or a large language, we designed a small imperative language and a
-static analyzer for it, with clear diagnostics as the main goal. Each
-message should say what is wrong, where it happens, and why.
+Those two points shaped our project. We did not try to build a big
+language or a fast analyzer. We built a small imperative language and a
+static analyzer for it, and we made clear diagnostics the main goal, so
+that each message says what is wrong, where, and why.
 
 \subsection{Proposed Language}
 \label{sec:proposed-language}
@@ -101,15 +101,14 @@ let result = sum(10);   // result is 55
 \end{Verbatim}
 
 \subsection{Proposed Tool}
-We planned two tools that share one front end, made up of a lexer and a
-parser. The first is an \textbf{interpreter} that runs Alpha programs.
+Our plan was two tools sharing one front end (a lexer and a parser). The first is an \textbf{interpreter} that runs Alpha programs.
 The second is \textbf{Alphalyzer}, a static analyzer that checks
 programs without running them. Both are used through one command-line
 program, \texttt{alpha}. The command \texttt{alpha run} executes a file
 or starts an interactive REPL, and \texttt{alpha check} parses a file,
 runs the checks, and reports all problems together at the end.
-Diagnostics are therefore produced each time the user runs a command,
-not continuously inside an editor. By the deadline, the front end and
+So diagnostics appear when the user runs a command, not live in an
+editor. By the deadline, the front end and
 the core of Alphalyzer were working, while the interpreter could only
 evaluate expressions (Section~5).
 
@@ -118,9 +117,9 @@ Most work on static analysis aims to make analyses faster and more
 precise on large codebases. Muthuraman et al., for example, surveyed 146
 papers on improving the speed, memory use, and precision of static
 analyses~\cite{muthuraman2026landscape}. Alpha is small on purpose, so
-scalability is not our concern. We care more about diagnostics that a
-programmer can read and act on. In this respect our work is closer to
-that of Chou et al., who studied how to help hardware verification
+scale was never our problem. What we cared about was whether a
+programmer can read a diagnostic and know what to do next. That puts us
+closer to Chou et al., who studied how to help hardware verification
 engineers understand why parts of a design are
 unreachable~\cite{paper2}. Alphalyzer uses much simpler analyses, but it
 shares their focus on explaining a problem rather than only reporting
@@ -145,8 +144,8 @@ concrete.
 \section{Goals}
 \label{sec:goals}
 
-Our proposal set goals at three levels. We restate each one below with
-its current status, and Section~5 discusses the results in more detail.
+Our proposal had three levels of goals. Below we repeat each one and say
+where it stands. Section~5 goes into the results in more detail.
 % TODO(after code freeze): update every status below.
 
 \subsection{Minimum Goal}
@@ -195,10 +194,10 @@ and the analyzer, and both started later than we had planned.
 \section{Syntax and Semantics}
 
 \subsection{Grammar}
-Our parser implements the grammar below, which builds on Nystrom's
+The grammar below is what our parser actually accepts. It builds on Nystrom's
 \emph{Crafting Interpreters}~\cite{crafting-grammar,crafting-expressions}
 and on M{\o}ller and Schwartzbach's \emph{Static Program
-Analysis}~\cite{moller-schwartzbach-spa}. We made two changes since the
+Analysis}~\cite{moller-schwartzbach-spa}. Two things changed since the
 proposal. First, only variable declarations and function definitions
 may appear at the top level, so all other statements must be inside a
 function. Second, a \texttt{let} statement either declares one or more
@@ -472,17 +471,16 @@ $\dagger$ are not part of our final working code (Section~5.2).}
 \section{Implementation}
 
 \subsection{Tool and Language Selection}
-We wrote the whole system in Rust (2024 edition). Rust's enums and
-exhaustive pattern matching fit token kinds, AST nodes, and runtime
-values well, and the compiler points out any case we forget to handle
-when the grammar changes. The \texttt{Result} type makes every possible
+Everything is written in Rust (2024 edition). Enums and pattern matching
+are a natural fit for tokens, AST nodes, and runtime values, and the
+compiler complains whenever a grammar change leaves a case unhandled. The \texttt{Result} type makes every possible
 failure visible in a function's signature, and Rust's built-in test
 support lets each module keep its tests next to its code. We used Git
 and GitHub, with a separate branch and pull request for each feature.
 
 \subsection{Incorporating Existing Tools}
-We wrote the lexer, parser, AST, analyzer, interpreter, and error types
-ourselves, and used four crates for supporting tasks. \texttt{thiserror}
+The lexer, parser, AST, analyzer, interpreter, and error types are our
+own code. We pulled in four crates for the supporting work. \texttt{thiserror}
 defines our error types, \texttt{color-eyre} formats errors at the top
 level, \texttt{clap} parses command-line arguments, and \texttt{rstest}
 lets one test run over many inputs. A classmate suggested
@@ -541,8 +539,8 @@ interpreter, and \texttt{alpha check} sends it to the analyzer.
 \end{figure}
 
 \subsection{Development}
-The \textbf{parser} is the largest and most difficult part of the code,
-at about 1,800 lines including tests. It uses two techniques. For
+The \textbf{parser} ended up being the biggest and hardest part, at about
+1,800 lines with tests. It uses two techniques. For
 expressions we used Pratt parsing~\cite{pratt1973}, following Kladov's
 explanation~\cite{matklad-pratt}. Each operator has a left and a right
 binding power, and a single loop handles every precedence level and
@@ -556,9 +554,9 @@ next token. If the expression is a single identifier and the next token
 is \texttt{=}, the statement is an assignment. Otherwise it is an
 expression statement.
 
-The second main piece of work was \textbf{error handling}. We wanted
-every stage to report errors in the same format, whether it returns one
-error or a whole group of them. Each error records its kind and source
+\textbf{Error handling} took almost as much thought. We wanted every
+stage to report errors the same way, whether it hands back one error or
+a whole group. Each error records its kind and source
 line, and the parser collects errors in a group instead of stopping at
 the first one. After a syntax error, it
 skips tokens until it reaches a safe place to continue, which is the
@@ -633,8 +631,8 @@ lines are kept in a separate table indexed by that ID.
 % TODO(after code freeze): rerun and update outputs, table, and numbers.
 
 \subsection{Running Our Implementation}
-We report results for our most complete branch. Every valid example in
-this report parses without errors. To show the output of each stage, we
+The numbers here come from our most complete branch. All the valid
+examples in this report parse cleanly. To show the output of each stage, we
 called the library's public \texttt{parse} and \texttt{analyze}
 functions directly, because the \texttt{alpha check} command does not
 print its results yet. The first program below contains four deliberate
@@ -747,7 +745,7 @@ on small programs with known defects and count missed problems and
 wrong warnings.
 
 \subsection{Comparison with Our Goals}
-Compared with Section~2, we met most of our minimum goal. Syntax errors,
+Looking back at Section~2, we met most of our minimum goal. Syntax errors,
 undefined names, and unused items are all detected with line numbers,
 but the interpreter cannot yet run whole programs. Of the target goal,
 we completed parsing for functions and the duplicate-declaration and
@@ -755,8 +753,7 @@ unused-parameter checks, while the remaining checks, the CFG, and the
 reach goals were not met.
 
 \subsection{Effort}
-We worked on the project for about five weeks, from November 7 to
-December 10. The lexer took about one week, the parser about three
+The project ran for about five weeks, from November 7 to December 10. The lexer took about one week, the parser about three
 weeks, and the interpreter and analyzer about one week each, overlapping
 with the end of the parser work. Our most complete branch has about
 4,200 lines of Rust, roughly 2,300 of implementation and 1,850 of tests,
@@ -789,7 +786,7 @@ across 97 commits. The separate checker adds about 340 more lines.
 \end{itemize}
 
 \subsection{AI Statement}
-All three of us used AI assistants. Chang used them to research
+All three of us used AI tools, in different ways. Chang used them to research
 unfamiliar topics, to review designs for correctness and completeness,
 to review code for bugs and edge cases, to write tests, and for
 mechanical changes such as adding helper methods to AST nodes, replacing
@@ -800,11 +797,10 @@ and tests, which he typed, tested, and committed himself, and to help
 structure and edit this report. Nguyen, who was new to Rust, used AI to
 explain Rust constructs in his teammates' code, to help debug, and to
 check his understanding through Socratic-style questions while
-implementing features. AI was
-most helpful for reviewing code and for repetitive edits. It was less
-helpful when it suggested features beyond the scope of our proposal, so
-we checked every suggestion against our plan and our tests before
-keeping it.
+implementing features. It helped most with
+reviewing code and with repetitive edits. It was less useful when it
+suggested features outside our proposal, so nothing went in without
+being checked against our plan and our tests.
 
 % =====================================================================
 \section{Conclusions}
