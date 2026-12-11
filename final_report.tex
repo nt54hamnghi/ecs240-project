@@ -312,7 +312,7 @@ together with how it ended. We define the semantics as the set
 \[
 S = \{(\varepsilon, \texttt{prog}, \texttt{OUTPUT})\},
 \qquad
-\texttt{OUTPUT} = (o, r), \quad r \in \{\mathsf{ok}\} \cup
+\texttt{OUTPUT} = (o, r), \quad r \in \{\mathsf{ok}, \bot_{\mathrm{div}}\} \cup
 \{\mathsf{err}(k, \ell)\},
 \]
 where $o$ is the sequence of characters printed by \texttt{print} and
@@ -320,7 +320,7 @@ where $o$ is the sequence of characters printed by \texttt{print} and
 stopped with an error of kind $k$ on source line $\ell$, and an error
 keeps everything printed before it. A program that never terminates,
 such as one with a \texttt{loop} that never reaches \texttt{break}, has
-no triple in $S$.
+the output $(o, \bot_{\mathrm{div}})$, where $o$ is everything it prints.
 
 \subsubsection{Values and States}
 A value is either a 64-bit signed integer or a boolean, so
