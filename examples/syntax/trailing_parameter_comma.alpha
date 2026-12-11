@@ -1,0 +1,7 @@
+fun add(a, b,) {
+  return a + b;
+}
+
+fun main() {}
+
+// [line 1] SyntaxError: expected identifier (in function declaration)

@@ -1,0 +1,5 @@
+fun main() {
+  println(total);
+}
+
+// [line 2] UndefinedVariable: unknown name 'total'

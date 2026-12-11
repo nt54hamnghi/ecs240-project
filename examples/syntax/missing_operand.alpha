@@ -1,0 +1,5 @@
+fun main() {
+  return 1 + ;
+}
+
+// [line 2] SyntaxError: expected an expression, found ';' (in 'return' statement)

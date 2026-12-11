@@ -1,0 +1,5 @@
+fun main() {
+  square(4);
+}
+
+// [line 2] UndefinedFunction: unknown name 'square'

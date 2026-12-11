@@ -1,0 +1,7 @@
+let n = 10
+
+fun main() {
+  println(n);
+}
+
+// [line 1] SyntaxError: expected ';' (in 'let' statement)

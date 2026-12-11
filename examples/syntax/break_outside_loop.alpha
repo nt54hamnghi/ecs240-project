@@ -1,0 +1,5 @@
+fun main() {
+  break;
+}
+
+// [line 2] SyntaxError: 'break' outside of a loop (in 'break' statement)

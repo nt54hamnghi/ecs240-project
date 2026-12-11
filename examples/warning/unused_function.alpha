@@ -1,0 +1,8 @@
+fun square(n) {
+  return n * n;
+}
+
+fun main() {}
+
+// warning: [line 1] UnusedFunction: 'square' is never called
+// warning: [line 5] UnusedFunction: 'main' is never called
