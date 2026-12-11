@@ -280,6 +280,13 @@ impl Interpreter {
                     let args = self.eval_call_args(&call.args)?;
                     println(&args)
                 }
+                "print_ascii" | "println_ascii" => {
+                    let args = self.eval_call_args(&call.args)?;
+                    let output =
+                        ascii_output(args, name == "println_ascii").map_err(|err| err.on(line))?;
+                    print!("{output}");
+                    Ok(Object::Value(None))
+                }
                 _ => unreachable!("unregistered builtin {name}"),
             },
             Object::Value(_) => Err(Error::NotCallable(call.callee.clone()).on(line)),
@@ -489,6 +496,19 @@ fn print(args: &[Object]) -> Result<Object, Located<Error>> {
     Ok(Object::Value(None))
 }
 
+fn ascii_output(args: Vec<Object>, newline: bool) -> Result<String, Error> {
+    let mut output = String::new();
+    for arg in args {
+        let number = i64::try_from(arg.into_value()?)?;
+        let c = char::from(number.rem_euclid(128) as u8);
+        output.push(c);
+    }
+    if newline {
+        output.push('\n');
+    }
+    Ok(output)
+}
+
 fn check_arity(params: &[String], args: &[Expr]) -> Result<(), Error> {
     let expected = params.len();
     let actual = args.len();
@@ -500,6 +520,33 @@ fn check_arity(params: &[String], args: &[Expr]) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    mod ascii {
+        use super::super::*;
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::empty(&[], false, "")]
+        #[case::joined(&[72, 105], false, "Hi")]
+        #[case::hello_world(
+            &[72, 101, 108, 108, 111, 44, 32, 119, 111, 114, 108, 100, 33],
+            false,
+            "Hello, world!"
+        )]
+        #[case::wrapped(&[200, -23], false, "Hi")]
+        #[case::newline(&[72, 105], true, "Hi\n")]
+        #[case::empty_newline(&[], true, "\n")]
+        fn formats_ascii_output(
+            #[case] numbers: &[i64],
+            #[case] newline: bool,
+            #[case] expected: &str,
+        ) {
+            let args = numbers.iter().copied().map(Object::from).collect();
+            let output = ascii_output(args, newline).unwrap();
+
+            assert_eq!(output, expected);
+        }
+    }
+
     mod scope {
         use super::super::*;
         use rstest::rstest;

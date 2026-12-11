@@ -3,7 +3,8 @@ use std::rc::Rc;
 
 use crate::{ast::stmt::Stmt, value::Value};
 
-pub(crate) const BUILTIN_FUN_NAMES: [&str; 2] = ["print", "println"];
+pub(crate) const BUILTIN_FUN_NAMES: [&str; 4] =
+    ["print", "println", "print_ascii", "println_ascii"];
 
 #[derive(Debug, Clone)]
 pub enum Object {
