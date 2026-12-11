@@ -75,13 +75,16 @@ which repeats its body until it reaches a \texttt{break}. We left out
 \texttt{while} and \texttt{for} on purpose. Both can be written with
 \texttt{loop} and \texttt{break} (Section~3.2), and having only one loop
 form keeps the interpreter and the analyzer simpler. A program is a
-sequence of global variable declarations and function definitions.
-Functions cannot be nested. Every function body and every block has its
+sequence of global variable declarations and function definitions, and
+it must define a \texttt{main} function with no parameters, which is
+where execution starts. Two built-in functions, \texttt{print} and
+\texttt{println}, write values to the screen. Functions cannot be
+nested. Every function body and every block has its
 own scope, and a name is looked up from the innermost scope outward,
 ending at the global scope.
 
-The example below sums $1 + 2 + \dots + n$ for $n = 10$ and stores the
-result in a global variable.
+The example below sums $1 + 2 + \dots + n$ for $n = 10$. Running it
+with \texttt{alpha run} prints \texttt{55}.
 
 \begin{Verbatim}[fontsize=\small]
 fun sum(n) {
@@ -97,7 +100,9 @@ fun sum(n) {
   return total;
 }
 
-let result = sum(10);   // result is 55
+fun main() {
+  println(sum(10));   // prints 55
+}
 \end{Verbatim}
 
 \subsection{Proposed Tool}
@@ -108,9 +113,8 @@ program, \texttt{alpha}. The command \texttt{alpha run} executes a file
 or starts an interactive REPL, and \texttt{alpha check} parses a file,
 runs the checks, and reports all problems together at the end.
 So diagnostics appear when the user runs a command, not live in an
-editor. By the deadline, the front end and
-the core of Alphalyzer were working, while the interpreter could only
-evaluate expressions (Section~5).
+editor. By the deadline, the front end, the
+interpreter, and most of Alphalyzer were working (Section~5).
 
 \subsection{Scope and Related Work}
 Most work on static analysis aims to make analyses faster and more
@@ -153,14 +157,13 @@ A working interpreter for variables, expressions, conditionals, and
 loops, with line numbers in its error reports, and three Alphalyzer
 checks for syntax errors, undefined names, and unused items.
 
-\noindent\textbf{Status: mostly achieved.} The lexer and parser are
-complete and report syntax errors with line numbers. The parser also
-recovers after an error, so one run reports every syntax error in a file
-instead of stopping at the first. Alphalyzer detects undefined variables
-and functions as well as unused variables, functions, and parameters,
-each with a line number. The interpreter evaluates expressions, but
-statement execution is unfinished, so it cannot yet run whole
-programs.
+\noindent\textbf{Status: achieved.} The lexer and parser report syntax
+errors with line numbers and recover after each one, so a single run
+reports every syntax error in a file. Alphalyzer detects undefined
+variables and functions as well as unused variables, functions, and
+parameters. The interpreter runs whole programs, including variables,
+expressions, conditionals, and loops, and its runtime errors also carry
+line numbers.
 
 \subsection{Target Goal}
 Function definitions and calls in the interpreter, a control flow graph
@@ -168,12 +171,12 @@ Function definitions and calls in the interpreter, a control flow graph
 checks for duplicate declarations, unused parameters, wrong numbers of
 arguments, unreachable statements, and loops without a \texttt{break}.
 
-\noindent\textbf{Status: partly achieved.} The parser builds AST nodes
-for function definitions, parameters, and calls, but the interpreter
-cannot execute them yet. Alphalyzer detects duplicate declarations and
-unused parameters. Checks for wrong numbers of arguments and loops
-without a \texttt{break} were written but not integrated. The CFG was
-only started, and the unreachable-statement check was not implemented.
+\noindent\textbf{Status: mostly achieved.} The interpreter executes
+function definitions and calls, including recursion. Of the five
+checks, Alphalyzer detects duplicate declarations, unused parameters,
+and loops without a \texttt{break}. A wrong number of arguments is
+caught only at run time, and the unreachable-statement check was not
+implemented. The CFG was only started.
 
 \subsection{Reach Goal}
 CFG-based checks for unreachable blocks and possibly uninitialized
@@ -188,7 +191,8 @@ Writing a parser that covered every statement form, recovered from
 syntax errors, and stayed stable while three of us edited it took much
 longer than we expected. We decided to get the front end right and well
 tested before building on it. That left less time for the interpreter
-and the analyzer, and both started later than we had planned.
+and the analyzer. Both started later than planned, and the interpreter
+was finished only in the last days before the deadline.
 
 % =====================================================================
 \section{Syntax and Semantics}
@@ -202,7 +206,8 @@ proposal. First, only variable declarations and function definitions
 may appear at the top level, so all other statements must be inside a
 function. Second, a \texttt{let} statement either declares one or more
 variables without values or declares a single variable with an initial
-value.
+value. The parser also rejects a \texttt{break} that is not inside a
+loop.
 
 \begin{Verbatim}[fontsize=\footnotesize,baselinestretch=0.95]
 <prog>        ::= <stmt>*
@@ -243,9 +248,10 @@ with \texttt{//}.
 \subsection{Example Programs}
 The two programs below show how scope and loops work in Alpha. In the
 left program, \texttt{count\_evens} updates the global \texttt{count}
-because it has no local variable with that name. The right program shows
-how \texttt{while} and \texttt{for} loops are written with \texttt{loop}
-and \texttt{break}.
+because it has no local variable with that name, so it prints
+\texttt{5 5}. The right program shows how \texttt{while} and
+\texttt{for} loops are written with \texttt{loop} and \texttt{break},
+and it prints \texttt{3}.
 
 \noindent\begin{minipage}[t]{0.52\linewidth}
 \begin{Verbatim}[fontsize=\footnotesize]
@@ -268,8 +274,9 @@ fun count_evens(limit) {
   return count;
 }
 
-let evens = count_evens(10);
-// evens = 5, count = 5
+fun main() {
+  println(count_evens(10), count);
+}
 \end{Verbatim}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.45\linewidth}
@@ -289,6 +296,10 @@ fun loops(n, done) {
   }
   return i;
 }
+
+fun main() {
+  println(loops(3, false));
+}
 \end{Verbatim}
 \end{minipage}
 
@@ -297,28 +308,32 @@ fun loops(n, done) {
 
 \subsubsection{Inputs and Outputs}
 Alpha has no input statements, so \texttt{INPUT} is always the empty
-sequence $\varepsilon$. A program that terminates produces either the
-final values of its global variables or the first error it raises. We
-define the semantics as the set
+sequence $\varepsilon$. The output of a program is the text it prints,
+together with how it ended. We define the semantics as the set
 \[
 S = \{(\varepsilon, \texttt{prog}, \texttt{OUTPUT})\},
 \qquad
-\texttt{OUTPUT} \in (\mathit{Var} \rightharpoonup V_\bot)
-\;\cup\; \{\mathsf{err}(k, \ell)\},
+\texttt{OUTPUT} = (o, r), \quad r \in \{\mathsf{ok}\} \cup
+\{\mathsf{err}(k, \ell)\},
 \]
-where $V_\bot$ is defined below, $k$ is the kind of error, and $\ell$ is
-the source line where it occurred. A program that never terminates, such
-as one with a \texttt{loop} that never reaches \texttt{break}, has no
-triple in $S$.
+where $o$ is the sequence of characters printed by \texttt{print} and
+\texttt{println}, $r$ says whether the program finished normally or
+stopped with an error of kind $k$ on source line $\ell$, and an error
+keeps everything printed before it. A program that never terminates,
+such as one with a \texttt{loop} that never reaches \texttt{break}, has
+no triple in $S$.
 
 \subsubsection{Values and States}
 A value is either a 64-bit signed integer or a boolean, so
 $V = \mathbb{Z}_{64} \cup \{\mathit{true}, \mathit{false}\}$ with
-$\mathbb{Z}_{64} = [-2^{63}, 2^{63}-1]$. We use a special marker $\bot$
-for a variable that has been declared but not yet assigned, and write
-$V_\bot = V \cup \{\bot\}$. A state is a triple $\sigma = (F, G, L)$.
+$\mathbb{Z}_{64} = [-2^{63}, 2^{63}-1]$. A function that ends without returning a value
+produces the special value $\mathit{nil}$. It can be stored and printed
+(as \texttt{nil}), but using it in any operation raises
+$\mathsf{ExpectedValue}$. We also use a marker $\bot$ for a variable
+that has been declared but not yet assigned, and write
+$V_\bot = V \cup \{\mathit{nil}, \bot\}$. A state is a triple $\sigma = (F, G, L)$.
 Here $F$ is the function table, which maps each function name to its
-parameters and body, $G : \mathit{Var} \rightharpoonup V_\bot$ is the
+parameters and body (or to a built-in function), $G : \mathit{Var} \rightharpoonup V_\bot$ is the
 global store, and $L = L_1 \cdots L_k$ is a stack of local scopes, each a
 map of the same kind. $L$ is empty at the top level. A function call
 starts a new stack whose only scope holds the parameters, and each block
@@ -365,20 +380,19 @@ whole expression produces that error.
     \item \textbf{Types.} Alpha never converts between types implicitly.
     An operand of the wrong type, as in \texttt{1 + true}, raises
     $\mathsf{ValueConversion}$.
-    \item \textbf{Calls.} To evaluate $f(e_1, \dots, e_n)$, we first
-    check that $f \in \mathrm{dom}(F)$. If it is not, the call raises
-    $\mathsf{UndefinedFunction}$. If $f$ does not take
-    exactly $n$ parameters, the call raises $\mathsf{ArityMismatch}$. Otherwise
-    the arguments are evaluated from left to right to $v_1, \dots, v_n$,
-    and the body runs in the state $(F, G, \{x_i \mapsto v_i\})$, whose
-local stack holds only the parameters. The
-    callee sees only its own parameters and the globals, never
-    the caller's local variables. If the body completes with
-    $\mathsf{return}(v)$, the call evaluates to $v$ together with the
-    updated globals. If the body ends without returning a value, the call
-    has no value. Using such a call where a value is needed raises
-    $\mathsf{MissingReturnValue}$, while a call on its own line, such as
-    \texttt{f();}, is allowed.
+    \item \textbf{Calls.} To evaluate $f(e_1, \dots, e_n)$, the arguments
+    are evaluated from left to right to $v_1, \dots, v_n$. If $f$ is not
+    a function, the call raises $\mathsf{NotCallable}$, and if it does not
+    take exactly $n$ parameters, it raises $\mathsf{ArityMismatch}$.
+    Otherwise the body runs in the state $(F, G, \{x_i \mapsto v_i\})$,
+    whose local stack holds only the parameters, so the callee sees its
+    own parameters and the globals, never the caller's local variables.
+    If the body completes with $\mathsf{return}(v)$, the call evaluates to
+    $v$ together with the updated globals. Otherwise it evaluates to
+    $\mathit{nil}$. The built-ins \texttt{print} and \texttt{println}
+    take any number of arguments, append them to $o$ separated by
+    spaces (\texttt{println} also appends a newline), and return
+    $\mathit{nil}$.
 \end{itemize}
 
 \subsubsection{Statements}
@@ -412,8 +426,8 @@ Errors propagate in the same way.
     \item \textbf{Break and return.} \texttt{break;} completes with
     $\mathsf{break}$, and \texttt{return $e$?;} completes with
     $\mathsf{return}$ and the value of $e$, or no value if $e$ is
-    omitted. A $\mathsf{break}$ that reaches the end of a function body
-    raises $\mathsf{BreakOutsideLoop}$.
+    omitted. A \texttt{break} outside a loop never runs, because the
+    parser rejects it.
     \item \textbf{Expression statements.} \texttt{$e$;} evaluates $e$ for
     its side effects and discards the result.
     \item \textbf{Function definitions.} Before the program starts,
@@ -423,15 +437,15 @@ Errors propagate in the same way.
     definition and its own body.
 \end{itemize}
 
-\noindent\textbf{Programs.} A program $s_1 \dots s_n$ starts in the
-state $\sigma_0 = (F_0, \emptyset, [\,])$, where $F_0$ holds all of
-its functions and $[\,]$ is the empty stack, and runs its
-top-level variable declarations in order. Alpha has no implicit \texttt{main}, so a
-function runs only when it is called. If every top-level statement
-completes normally, \texttt{OUTPUT} is the final global store $G$.
-Otherwise it is the first error raised. For example, the left program in
-Section~3.2 ends with $\{\texttt{count} \mapsto 5, \texttt{evens}
-\mapsto 5\}$.
+\noindent\textbf{Programs.} A program must first pass the parser and the
+analyzer, which also reject a missing \texttt{main} or one with
+parameters. Otherwise \texttt{OUTPUT} is $(\varepsilon,
+\mathsf{err}(k, \ell))$ for the first error and nothing runs. The
+program then starts in $\sigma_0 = (F_0, \emptyset, [\,])$, where $F_0$
+holds the built-ins and all its functions, runs the top-level variable
+declarations in order, and calls \texttt{main}, ignoring its return
+value. For example, the left program in
+Section~3.2 produces $(\texttt{"5 5\textbackslash n"}, \mathsf{ok})$.
 
 \subsubsection{Errors and Warnings}
 An \emph{error} means that a program has no meaning. Either the parser
@@ -448,22 +462,21 @@ warning.
 \toprule
 Problem & Detected by & Kind \\
 \midrule
-Invalid syntax & Parser & Error \\
-Undefined variable or function & Analyzer, interpreter & Error \\
-Calling a variable, or using a function as a value & Analyzer & Error \\
-Wrong number of arguments & Analyzer$^\dagger$, interpreter & Error \\
-Type mismatch, division by zero, overflow & Interpreter & Error \\
+Invalid syntax, \texttt{break} outside a loop & Parser & Error \\
+Undefined variable or function & Analyzer & Error \\
+Calling a variable, missing or invalid \texttt{main} & Analyzer & Error \\
+Wrong number of arguments & Interpreter & Error \\
+Type mismatch, use of \textit{nil}, division by zero, overflow & Interpreter & Error \\
 Reading an unassigned variable & Interpreter & Error \\
-\texttt{break} outside a loop & Interpreter & Error \\
 Duplicate declaration in one scope & Analyzer & Warning \\
 Unused variable, function, or parameter & Analyzer & Warning \\
-Loop with no \texttt{break} & Analyzer$^\dagger$ & Warning \\
+Loop with no \texttt{break} & Analyzer & Warning \\
 Unreachable statement & Analyzer$^\dagger$ & Warning \\
 \bottomrule
 \end{tabularx}
 \caption{Problems in Alpha programs, the component responsible for each,
-and whether it is an error or a warning. Analyzer checks marked
-$\dagger$ are not part of our final working code (Section~5.2).}
+and whether it is an error or a warning. The check marked $\dagger$ is
+not implemented (Section~5.2).}
 \label{tab:checks}
 \end{table}
 
@@ -494,8 +507,10 @@ Figure~\ref{fig:arch} shows the main components and the status of each
 one. The lexer turns source text into tokens, each tagged with a line
 number. The parser turns the tokens into an AST and records the source
 line of every statement and expression. The \texttt{alpha} binary is a
-thin layer over this library. \texttt{alpha run} sends the AST to the
-interpreter, and \texttt{alpha check} sends it to the analyzer.
+thin layer over this library. Both commands parse the file and run the
+analyzer first. \texttt{alpha check} then prints every warning and
+error, while \texttt{alpha run} stops on errors and otherwise passes
+the AST to the interpreter.
 % TODO(after code freeze): update statuses in the figure and text.
 
 \begin{figure}[h]
@@ -516,8 +531,8 @@ interpreter, and \texttt{alpha check} sends it to the analyzer.
 \node[done] (lex) at (1.7,0) {Lexer};
 \node[done] (par) at (3.9,0) {Parser};
 \node[data] (ast) at (5.5,0) {AST};
-\node[part] (int) at (7.6,1.1) {Interpreter};
-\node[part] (chk) at (7.6,0) {Analyzer\\(resolver)};
+\node[done] (int) at (7.6,1.1) {Interpreter};
+\node[part] (chk) at (7.6,0) {Analyzer};
 \node[part] (cfg) at (7.6,-1.1) {CFG builder\\(not integrated)};
 \node[data] (out1) at (10.1,1.1) {Output or\\runtime error};
 \node[data] (out2) at (10.1,-0.55) {Diagnostics};
@@ -563,9 +578,7 @@ skips tokens until it reaches a safe place to continue, which is the
 next top-level \texttt{let} or \texttt{fun}, or the next statement
 inside a block. This is what allows one run to report every syntax error
 in a file. The \textbf{lexer} is an iterator that produces tokens one at
-a time, and the \textbf{interpreter} uses Rust's checked integer
-operations, so overflow and division by zero become runtime errors
-instead of crashes.
+a time.
 
 The analyzer is built around a \textbf{resolver} that resolves every
 name to its declaration and runs the checks during the same pass, so no
@@ -580,6 +593,12 @@ is closed, every name whose flag is still unset produces an unused-name
 warning. All diagnostics carry the line of the node that caused them. Instead of
 storing line numbers inside the AST nodes, each node has an ID, and the
 lines are kept in a separate table indexed by that ID.
+
+The \textbf{interpreter} walks the AST and reuses the resolver's output
+to find each name's scope. Executing a statement returns one of three
+effects, normal, break, or return, matching the completions in
+Section~3.3, and checked arithmetic turns overflow and division by zero
+into runtime errors instead of crashes.
 
 \subsection{Challenges}
 \noindent\textbf{Addressed.}
@@ -605,40 +624,39 @@ lines are kept in a separate table indexed by that ID.
 \noindent\textbf{Unaddressed.}
 \begin{itemize}
     \setlength{\itemsep}{0pt}
-    \item \textbf{Unfinished interpreter.} Because the front end took most
-    of our time, statement execution and function calls in the
-    interpreter are not finished (Section~5).
-    \item \textbf{CFG and data flow.} We started a basic-block CFG
+        \item \textbf{CFG and data flow.} We started a basic-block CFG
     builder, but it does not yet handle functions or \texttt{break}, and
     it is not part of our main code. Data flow analysis was not
     started.
     \item \textbf{Integrating two analyzers.} The arity and loop checks
-    were written in a separate checker against an earlier version of the
-    AST. After the AST changed, the checker no longer compiled, and we
-    could not merge it in time.
+    were first written in a separate checker against an earlier version
+    of the AST. We rewrote the loop check for the final AST, but a static
+    arity check did not make it in, so arity errors appear only at run
+    time.
     \item \textbf{Large integer literals.} An integer literal that does
     not fit in 64 bits, such as a 20-digit number, crashes the parser
     instead of producing an error. We only noticed this while preparing
     examples for this report. The lexer accepts any sequence of digits,
     and the parser assumes the value fits in an \texttt{i64}.
-    \item \textbf{Consistency between the two tools.} Section~3 gives the
-    interpreter and the analyzer a shared specification, but without a
-    working interpreter we could not test whether they agree.
-\end{itemize}
+    \end{itemize}
 
 % =====================================================================
 \section{Results}
 % TODO(after code freeze): rerun and update outputs, table, and numbers.
 
 \subsection{Running Our Implementation}
-The numbers here come from our most complete branch. All the valid
-examples in this report parse cleanly. To show the output of each stage, we
-called the library's public \texttt{parse} and \texttt{analyze}
-functions directly, because the \texttt{alpha check} command does not
-print its results yet. The first program below contains four deliberate
-syntax mistakes. Line~1 is missing a semicolon, line~3 does not close
-its parameter list, line~8 has an incomplete expression, and line~9 has
-an \texttt{if} condition without parentheses.
+The implementation works end to end. Every valid example in this report
+passes \texttt{alpha check} with no warnings and prints the expected
+output under \texttt{alpha run}, and our iterative and recursive
+Fibonacci programs both print \texttt{55} for $n = 10$. A runtime error
+stops the program with its kind and line, as in \texttt{[line 1]
+UninitializedVariable: 'x' was read before it had a value}.
+
+The first program below contains four deliberate syntax mistakes.
+Line~1 is missing a semicolon, line~3 does not close its parameter
+list, line~8 has an incomplete expression, and line~9 has an
+\texttt{if} condition without parentheses. On the right is what
+\texttt{alpha check} prints, minus a library header.
 
 \noindent\begin{minipage}[t]{0.40\linewidth}
 \begin{Verbatim}[fontsize=\footnotesize,numbers=left,numbersep=4pt]
@@ -665,16 +683,14 @@ fun main() {
          (in 'let' statement)
 [line 9] SyntaxError: expected '('
          (in 'if' statement)
-4 syntax errors
 \end{Verbatim}
 \end{minipage}
 
 \medskip
-\noindent The parser finds all four mistakes in one run and reports each
-one with its line and the statement it belongs to, because it recovers
-at the next statement boundary every time. The second program is
-syntactically valid but contains several semantic problems, and the
-analyzer reports all of them.
+\noindent The parser finds all four mistakes in one run, because it
+recovers at the next statement boundary every time. The second program
+is syntactically valid but has several semantic problems, and
+\texttt{alpha check} reports all of them.
 
 \noindent\begin{minipage}[t]{0.37\linewidth}
 \begin{Verbatim}[fontsize=\footnotesize,numbers=left,numbersep=4pt]
@@ -685,37 +701,32 @@ fun add(a, b) {
   return a + c;
 }
 
-let r = add(1, 2);
-let bad = missing(4);
+fun main() {
+  let r = add(1, 2);
+  println(missing(4));
+}
 \end{Verbatim}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.60\linewidth}
 \begin{Verbatim}[fontsize=\scriptsize]
-[line 1] UnusedVariable: 'unused' is never read
-[line 3] UnusedVariable: 'b' is never read
-[line 4] DuplicateDeclaration: 'a' is already
-         declared in this scope
-[line 8] UnusedVariable: 'r' is never read
-[line 9] UnusedVariable: 'bad' is never read
+warning: [line 1] UnusedVariable: 'unused'
+         is never read
+warning: [line 3] UnusedVariable: 'b' is
+         never read
+warning: [line 4] DuplicateDeclaration: 'a'
+         is already declared in this scope
+warning: [line 9] UnusedVariable: 'r' is
+         never read
 [line 5] UndefinedVariable: unknown name 'c'
-[line 9] UndefinedFunction: unknown name 'missing'
-5 warnings, 2 errors
+[line 10] UndefinedFunction: unknown name
+          'missing'
 \end{Verbatim}
 \end{minipage}
 
 \medskip
-\noindent Each diagnostic names the problem, the identifier involved,
-and its line. Running a program with \texttt{alpha run}, on the other
-hand, still stops with a ``not yet implemented'' error, since statement
-execution is unfinished. We tested expression evaluation with unit tests
-instead. For example, $-7 / 3$ evaluates to $-2$, while
-\texttt{1 \& true}, dividing by zero, and negating $-2^{63}$ each return
-the expected error. All \textbf{349 unit tests} on the branch pass.
-
-So, where we ended up is a reliable front end and the core of a static
-analyzer, which together report every syntax and naming problem in a
-file in one pass, plus a precise semantics (Section~3) to guide the
-rest of the interpreter.
+\noindent All \textbf{390 unit tests} pass. In short, we built a working
+interpreter and static analyzer that share one front end and give every
+diagnostic a line number.
 
 \subsection{Features Completed and Not Completed}
 \begin{center}
@@ -726,38 +737,38 @@ Feature & Status & Notes \\
 \midrule
 Lexer & Done & Line numbers; errors for unknown characters \\
 Parser (all statements) & Done & Pratt parsing; error recovery \\
+Interpreter & Done & Functions, recursion, \texttt{print}, runtime errors \\
 Name checks & Done & Undefined, duplicate, unused names \\
-Arity and loop checks & Partial & Written; not integrated \\
-Interpreter & Partial & Expressions only; checked arithmetic \\
-\texttt{alpha run}, \texttt{alpha check} & Partial & Commands exist; output unfinished \\
-CFG and unreachable code & Started & Basic-block builder; not integrated \\
+Loop-without-\texttt{break} check & Done & Warning \\
+\texttt{alpha run}, \texttt{alpha check} & Done & Shared front end and analyzer \\
+Static arity, unreachable code & Not done & Arity caught at run time \\
+CFG & Started & Basic-block builder; not integrated \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \noindent\textbf{Known bugs and limits.} As noted in Section~4.5, integer
 literals larger than 64 bits crash the parser instead of producing a
-syntax error. The analyzer also warns about global variables that are
-never read, such as \texttt{r} above, even when they hold a program's
-final result. We did not measure the analyzer's false positives and
+syntax error. The error output still includes a few header lines
+from our error-reporting library. We did not measure the analyzer's false positives and
 negatives, as suggested after our presentation. Our plan is to run it
 on small programs with known defects and count missed problems and
 wrong warnings.
 
 \subsection{Comparison with Our Goals}
-Looking back at Section~2, we met most of our minimum goal. Syntax errors,
-undefined names, and unused items are all detected with line numbers,
-but the interpreter cannot yet run whole programs. Of the target goal,
-we completed parsing for functions and the duplicate-declaration and
-unused-parameter checks, while the remaining checks, the CFG, and the
+Looking back at Section~2, we met our minimum goal and most of our
+target goal. The interpreter runs whole programs with functions and
+recursion, and Alphalyzer covers syntax errors, undefined and unused
+names, duplicate declarations, and loops without a \texttt{break}. The
+static arity check, the unreachable-statement check, the CFG, and the
 reach goals were not met.
 
 \subsection{Effort}
-The project ran for about five weeks, from November 7 to December 10. The lexer took about one week, the parser about three
-weeks, and the interpreter and analyzer about one week each, overlapping
-with the end of the parser work. Our most complete branch has about
-4,200 lines of Rust, roughly 2,300 of implementation and 1,850 of tests,
-across 97 commits. The separate checker adds about 340 more lines.
+The project ran for about five weeks, from November 7 to December 11.
+The lexer took about one week, the parser about three weeks, and the
+analyzer and interpreter about one week each, overlapping with the end
+of the parser work. Our final branch has about 5,300 lines of Rust,
+roughly 3,050 of implementation and 2,250 of tests, across 118 commits.
 
 % =====================================================================
 \section{Contribution Statement}
@@ -768,8 +779,8 @@ across 97 commits. The separate checker adds about 340 more lines.
     \item \textbf{Chang Nguyen} wrote the grammar and implementation
     sections of the proposal and the code example slides in our
     presentation. In the code, he built most of the lexer, the parser
-    and its error recovery, the resolver, and the interpreter, and he
-    designed the shared error system.
+    and its error recovery, the resolver, and the interpreter with its
+    built-in functions, and he designed the shared error system.
     \item \textbf{Nirak Choun} wrote the collaboration plan and conclusion
     of the proposal and prepared and presented the progress, challenges,
     and question slides of our presentation. In the lexer, he added line
@@ -780,9 +791,10 @@ across 97 commits. The separate checker adds about 340 more lines.
     all three members.
     \item \textbf{Nguyen Ho} wrote the syntax and semantics section of the
     proposal and the introduction, problem, and language slides of our
-    presentation. In the code, he implemented parts of the parser, the
-    AST-based checker for arity and loops, and a diagnostic system that
-    prints readable errors and warnings.
+    presentation. In the code, he implemented token generation in the
+    lexer, parts of the parser, the first AST-based checker for arity and
+    loops, and a diagnostic system that prints readable errors and
+    warnings.
 \end{itemize}
 
 \subsection{AI Statement}
@@ -813,18 +825,20 @@ information through the whole pipeline, from tokens to runtime errors,
 was the hardest design problem in the project. Another lesson was about
 teamwork. Our biggest delays came from parallel changes to the same
 parser and from components written against different versions of the
-AST.
+AST, and for teammates new to Rust, the language itself was an extra
+hurdle.
 
 If we did the project again, we would agree on the AST and the error
-interfaces first and start the interpreter and analyzer earlier,
-instead of building them after the parser was finished. We would also
-add a \texttt{nil} value to the language, so that a function without a
-\texttt{return} value could still be used in an expression. Despite the delays,
-we enjoyed the project and plan to keep going. Our next steps are statement execution and function calls
-in the interpreter, merging the arity and loop checks, connecting the
-CFG builder for unreachable-code detection, and adding a \texttt{print}
-statement. A \texttt{print} statement would also let Alpha draw ASCII
-art, the target application suggested after our presentation.
+interfaces first, communicate more often, and start the interpreter and
+analyzer earlier instead of after the parser was finished. We would
+also make \textit{nil} a proper value that programs can write and
+test, rather than one that only appears when a function returns
+nothing. Despite the delays, we enjoyed the project and plan to keep
+going. Our next steps are a static arity check, connecting the CFG
+builder for unreachable-code detection, and adding strings. Alpha can
+already print numbers and booleans, so strings are the main thing
+missing for ASCII art, the target application suggested after our
+presentation.
 
 % =====================================================================
 % At least 5 citations, at least 3 of them research papers or textbooks.
