@@ -150,7 +150,6 @@ concrete.
 
 Our proposal had three levels of goals. Below we repeat each one and say
 where it stands. Section~5 goes into the results in more detail.
-% TODO(after code freeze): update every status below.
 
 \subsection{Minimum Goal}
 A working interpreter for variables, expressions, conditionals, and
@@ -358,7 +357,9 @@ whole expression produces that error.
 \begin{itemize}
     \setlength{\itemsep}{1pt}
     \item \textbf{Literals.} Integer and boolean literals evaluate to
-    themselves and leave $\sigma$ unchanged.
+    themselves and leave $\sigma$ unchanged. An integer literal outside
+    $\mathbb{Z}_{64}$ is a syntax error, although our parser currently
+    crashes on it instead (Section~4.5).
     \item \textbf{Variables.} A name $x$ evaluates to
     $\mathit{look}(\sigma, x)$. Reading a variable whose value is $\bot$
     raises $\mathsf{UninitializedVariable}$.
@@ -373,13 +374,13 @@ whole expression produces that error.
     raises $\mathsf{IntegerOverflow}$.
     \item \textbf{Comparison.} \texttt{==}, \texttt{!=}, \texttt{<},
     \texttt{<=}, \texttt{>}, and \texttt{>=} take two integers and return
-    a boolean. In our current interpreter, booleans cannot be compared
-    with \texttt{==} or \texttt{!=}.
+    a boolean. Comparing booleans, even with \texttt{==} or \texttt{!=},
+    raises $\mathsf{ValueConversionError}$.
     \item \textbf{Boolean logic.} \texttt{!}, \texttt{\&}, and \texttt{|}
     take booleans and follow the usual truth tables.
     \item \textbf{Types.} Alpha never converts between types implicitly.
     An operand of the wrong type, as in \texttt{1 + true}, raises
-    $\mathsf{ValueConversion}$.
+    $\mathsf{ValueConversionError}$.
     \item \textbf{Calls.} To evaluate $f(e_1, \dots, e_n)$, the arguments
     are evaluated from left to right to $v_1, \dots, v_n$. If $f$ is not
     a function, the call raises $\mathsf{NotCallable}$, and if it does not
@@ -415,9 +416,9 @@ Errors propagate in the same way.
     otherwise in $G$. If no scope contains $x$, it raises
     $\mathsf{UndefinedVariable}$.
     \item \textbf{Conditionals.} \texttt{if ($e$) $B_1$ else $B_2$}
-    requires $e$ to evaluate to a boolean and runs $B_1$ when it is
-    \textit{true} and $B_2$ when it is \textit{false}, each in a new
-    scope. A missing
+    runs $B_1$ when $e$ is \textit{true} and $B_2$ when it is
+    \textit{false}, each in a new scope, and any other value raises
+    $\mathsf{ExpectedCondition}$. A missing
     \texttt{else} behaves like an empty block.
     \item \textbf{Loops.} \texttt{loop $B$} runs $B$ repeatedly, each time
     in a new scope. A
@@ -439,17 +440,18 @@ Errors propagate in the same way.
 
 \noindent\textbf{Programs.} A program must first pass the parser and the
 analyzer, which also reject a missing \texttt{main} or one with
-parameters. Otherwise \texttt{OUTPUT} is $(\varepsilon,
-\mathsf{err}(k, \ell))$ for the first error and nothing runs. The
-program then starts in $\sigma_0 = (F_0, \emptyset, [\,])$, where $F_0$
-holds the built-ins and all its functions, runs the top-level variable
+parameters. If either reports an error, \texttt{OUTPUT} is
+$(\varepsilon, \mathsf{err}(k, \ell))$ for the first one and nothing
+runs. Otherwise the program starts in $\sigma_0 = (F_0, \emptyset,
+[\,])$, where $F_0$ holds the built-ins and the program's functions, runs the top-level variable
 declarations in order, and calls \texttt{main}, ignoring its return
 value. For example, the left program in
 Section~3.2 produces $(\texttt{"5 5\textbackslash n"}, \mathsf{ok})$.
 
 \subsubsection{Errors and Warnings}
-An \emph{error} means that a program has no meaning. Either the parser
-rejects it, or running it ends in $\mathsf{err}(k, \ell)$. A
+An \emph{error} ends the program with $r = \mathsf{err}(k, \ell)$,
+either before it runs, when the parser or analyzer rejects it, or during
+execution. A
 \emph{warning} marks a program that is valid and runs, but probably
 contains a mistake. Table~\ref{tab:checks} lists every problem Alpha
 reports, the component that detects it, and whether it is an error or a
@@ -511,7 +513,6 @@ thin layer over this library. Both commands parse the file and run the
 analyzer first. \texttt{alpha check} then prints every warning and
 error, while \texttt{alpha run} stops on errors and otherwise passes
 the AST to the interpreter.
-% TODO(after code freeze): update statuses in the figure and text.
 
 \begin{figure}[h]
 \centering
@@ -577,12 +578,12 @@ the first one. After a syntax error, it
 skips tokens until it reaches a safe place to continue, which is the
 next top-level \texttt{let} or \texttt{fun}, or the next statement
 inside a block. This is what allows one run to report every syntax error
-in a file. The \textbf{lexer} is an iterator that produces tokens one at
-a time.
+in a file.
 
 The analyzer is built around a \textbf{resolver} that resolves every
-name to its declaration and runs the checks during the same pass, so no
-separate analysis pass is needed. It walks the AST once while keeping a
+name to its declaration and runs the name checks during the same pass.
+Only the loop-without-\texttt{break} check lives in a small separate
+checker. The resolver walks the AST once while keeping a
 stack of scopes, one for the globals and one for each
 function body and block. It first declares every top-level function, so
 calls to functions defined later in the file resolve correctly. Each
@@ -606,7 +607,7 @@ into runtime errors instead of crashes.
     \setlength{\itemsep}{0pt}
     \item \textbf{Working on the same parser.} Three of us edited
     \texttt{parser.rs} at the same time, which caused frequent merge
-    conflicts. At one point \texttt{main} did not even compile, because a
+    conflicts. At one point our \texttt{main} branch did not even compile, because a
     lexer change had been pushed with a missing semicolon and comma. We fixed
     this by working on short feature branches, reviewing them in pull
     requests, and merging them into a shared integration branch first.
@@ -642,7 +643,6 @@ into runtime errors instead of crashes.
 
 % =====================================================================
 \section{Results}
-% TODO(after code freeze): rerun and update outputs, table, and numbers.
 
 \subsection{Running Our Implementation}
 The implementation works end to end. Every valid example in this report
