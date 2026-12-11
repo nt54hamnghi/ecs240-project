@@ -77,8 +77,10 @@ which repeats its body until it reaches a \texttt{break}. We left out
 form keeps the interpreter and the analyzer simpler. A program is a
 sequence of global variable declarations and function definitions, and
 it must define a \texttt{main} function with no parameters, which is
-where execution starts. Two built-in functions, \texttt{print} and
-\texttt{println}, write values to the screen. Functions cannot be
+where execution starts. Four built-in functions write to the screen.
+\texttt{print} and \texttt{println} print values, and
+\texttt{print\_ascii} and \texttt{println\_ascii} print integers as
+ASCII characters. Functions cannot be
 nested. Every function body and every block has its
 own scope, and a name is looked up from the innermost scope outward,
 ending at the global scope.
@@ -315,8 +317,7 @@ S = \{(\varepsilon, \texttt{prog}, \texttt{OUTPUT})\},
 \texttt{OUTPUT} = (o, r), \quad r \in \{\mathsf{ok}, \bot_{\mathrm{div}}\} \cup
 \{\mathsf{err}(k, \ell)\},
 \]
-where $o$ is the sequence of characters printed by \texttt{print} and
-\texttt{println}, $r$ says whether the program finished normally or
+where $o$ is the sequence of characters printed by the built-ins, $r$ says whether the program finished normally or
 stopped with an error of kind $k$ on source line $\ell$, and an error
 keeps everything printed before it. A program that never terminates,
 such as one with a \texttt{loop} that never reaches \texttt{break}, has
@@ -393,7 +394,9 @@ whole expression produces that error.
     $\mathit{nil}$. The built-ins \texttt{print} and \texttt{println}
     take any number of arguments, append them to $o$ separated by
     spaces (\texttt{println} also appends a newline), and return
-    $\mathit{nil}$.
+    $\mathit{nil}$. \texttt{print\_ascii} and \texttt{println\_ascii}
+    work the same way but take integers only and append, for each $v$,
+    the character with ASCII code $v \bmod 128$, with no separator.
 \end{itemize}
 
 \subsubsection{Statements}
@@ -724,7 +727,7 @@ warning: [line 9] UnusedVariable: 'r' is
 \end{minipage}
 
 \medskip
-\noindent All \textbf{390 unit tests} pass. In short, we built a working
+\noindent All \textbf{396 unit tests} pass. In short, we built a working
 interpreter and static analyzer that share one front end and give every
 diagnostic a line number.
 
@@ -768,7 +771,7 @@ The project ran for about five weeks, from November 7 to December 11.
 The lexer took about one week, the parser about three weeks, and the
 analyzer and interpreter about one week each, overlapping with the end
 of the parser work. Our final branch has about 5,300 lines of Rust,
-roughly 3,050 of implementation and 2,250 of tests, across 118 commits.
+roughly 3,050 of implementation and 2,250 of tests, across 120 commits.
 
 % =====================================================================
 \section{Contribution Statement}
@@ -835,10 +838,10 @@ also make \textit{nil} a proper value that programs can write and
 test, rather than one that only appears when a function returns
 nothing. Despite the delays, we enjoyed the project and plan to keep
 going. Our next steps are a static arity check, connecting the CFG
-builder for unreachable-code detection, and adding strings. Alpha can
-already print numbers and booleans, so strings are the main thing
-missing for ASCII art, the target application suggested after our
-presentation.
+builder for unreachable-code detection, and adding strings. The ASCII
+built-ins already let Alpha draw simple ASCII art, the target
+application suggested after our presentation, but strings would make it
+much less tedious.
 
 % =====================================================================
 % At least 5 citations, at least 3 of them research papers or textbooks.
