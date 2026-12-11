@@ -156,8 +156,10 @@ impl Interpreter {
     }
 
     fn exec_assign_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
-        let (_id, _stmt) = stmt.unwrap_assign();
-        todo!()
+        let (id, stmt) = stmt.unwrap_assign();
+        let object = self.eval(&stmt.value)?;
+        self.scope_mut(id).insert(stmt.name.clone(), object);
+        Ok(())
     }
 
     fn exec_if_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
@@ -207,13 +209,6 @@ impl Interpreter {
             .get(ident)
             .cloned()
             .ok_or_else(|| Error::UninitializedVariable(ident.to_owned()).on(line))
-    }
-
-    fn set_var(&mut self, expr: &Expr, object: Object) {
-        let (id, ident) = expr.unwrap_ident();
-        self.scope_mut(id)
-            .entry(ident.to_owned())
-            .insert_entry(object);
     }
 
     fn eval_call_expr(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
