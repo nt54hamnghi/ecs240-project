@@ -29,6 +29,7 @@ pub enum Error {
     DivisionByZero,
     UninitializedVariable(String),
     ArityMismatch { expected: usize, actual: usize },
+    ExpectedBooleanCondition,
 }
 
 impl KindContext for Error {
@@ -39,6 +40,7 @@ impl KindContext for Error {
             Self::DivisionByZero => "DivisionByZero",
             Self::UninitializedVariable(_) => "UninitializedVariable",
             Self::ArityMismatch { .. } => "ArityMismatch",
+            Self::ExpectedBooleanCondition => "ExpectedBooleanCondition",
         }
     }
 }
@@ -55,6 +57,7 @@ impl Display for Error {
             Self::ArityMismatch { expected, actual } => {
                 write!(f, "expected {expected} argument(s), got {actual}")
             }
+            Self::ExpectedBooleanCondition => f.write_str("'if' condition must be a boolean"),
         }
     }
 }
@@ -215,17 +218,35 @@ impl Interpreter {
     }
 
     fn exec_if_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
-        let (_id, _stmt) = stmt.unwrap_if();
-        todo!()
+        let (_, stmt) = stmt.unwrap_if();
+        let cond = self.eval(&stmt.cond)?;
+        let Object::Value(Some(Value::Boolean(cond))) = cond else {
+            let line = self.line(stmt.cond.id());
+            return Err(Error::ExpectedBooleanCondition.on(line));
+        };
+
+        if cond {
+            self.exec_block(&stmt.then_block)
+        } else if let Some(block) = &stmt.else_block {
+            self.exec_block(block)
+        } else {
+            Ok(Effect::Normal)
+        }
     }
 
     fn exec_loop_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
-        let (_id, _stmt) = stmt.unwrap_loop();
-        todo!()
+        let (_, stmt) = stmt.unwrap_loop();
+        loop {
+            match self.exec_block(&stmt.body)? {
+                Effect::Normal => {}
+                Effect::Break => return Ok(Effect::Normal),
+                effect @ Effect::Return(_) => return Ok(effect),
+            }
+        }
     }
 
     fn exec_break_stmt(&mut self, _stmt: &Stmt) -> Result<Effect, Located<Error>> {
-        todo!()
+        Ok(Effect::Break)
     }
 
     fn exec_return_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
@@ -533,6 +554,7 @@ mod tests {
 
     mod exec {
         use super::super::*;
+        use rstest::rstest;
 
         #[test]
         fn interpret_runs_main_after_initializing_globals() {
@@ -618,6 +640,70 @@ mod tests {
                 error.to_string(),
                 "[line 1] DivisionByZero: cannot divide by zero"
             );
+        }
+
+        // Division by zero fails the test if a skipped branch runs or if a
+        // return inside the selected branch fails to exit main.
+        #[rstest]
+        #[case::then_branch("if (true) { return; } else { 1 / 0; } 1 / 0;")]
+        #[case::else_branch("if (false) { 1 / 0; } else { return; } 1 / 0;")]
+        #[case::no_else_branch("if (false) { 1 / 0; }")]
+        fn if_stmt_exec_only_the_selected_branch(#[case] body: &str) {
+            let source = format!("fun main() {{ {body} }}");
+            Interpreter::interpret(&source).unwrap();
+        }
+
+        #[rstest]
+        #[case::integer("1")]
+        #[case::empty_result("empty()")]
+        fn if_stmt_rejects_a_non_boolean_condition(#[case] cond: &str) {
+            let source = format!("fun empty() {{}}\nfun main() {{ if ({cond}) {{}} }}");
+            let error = Interpreter::interpret(&source).unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 2] ExpectedBooleanCondition: 'if' condition must be a boolean"
+            );
+        }
+
+        #[test]
+        fn loop_stmt_repeats_until_break() {
+            // The check after the loop divides by zero unless break exits
+            // the loop after exactly two iterations.
+            Interpreter::interpret(
+                "fun main() {
+                    let count = 0;
+                    loop {
+                        count = count + 1;
+                        if (count >= 2) { break; }
+                    }
+                    if (count != 2) { 1 / 0; }
+                }",
+            )
+            .unwrap();
+        }
+
+        #[test]
+        fn break_stmt_exits_only_the_innermost_loop() {
+            let error = Interpreter::interpret(
+                "fun main() {
+                    loop {
+                        loop { break; 1 / 0; }
+                        1 / 0;
+                    }
+                }",
+            )
+            .unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 4] DivisionByZero: cannot divide by zero"
+            );
+        }
+
+        #[test]
+        fn loop_stmt_propagates_return() {
+            Interpreter::interpret("fun main() { loop { return; } 1 / 0; }").unwrap();
         }
     }
 
