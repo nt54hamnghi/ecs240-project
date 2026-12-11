@@ -331,7 +331,7 @@ impl<'src> Parser<'src> {
                 let mut errors = ErrorGroup::new();
                 errors.merge(err1);
                 errors.merge(err2);
-                return Err(errors);
+                Err(errors)
             }
         }
     }

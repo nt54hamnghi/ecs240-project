@@ -199,7 +199,7 @@ struct Resolver<'ast> {
 impl<'ast> Resolver<'ast> {
     fn new(ast: &'ast Ast) -> Self {
         Self {
-            ast: &ast,
+            ast,
             globals: HashMap::new(),
             scopes: Vec::new(),
             resolution: Resolution::new(),

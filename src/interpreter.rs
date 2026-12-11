@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt::{self, Display};
 use std::ops::Not;
 use std::rc::Rc;
 

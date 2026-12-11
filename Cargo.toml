@@ -13,5 +13,5 @@ rstest = "0.28.0"
 
 [lints.rust]
 # allow unused during development, will restrict later
-unused = { priority = 0, level = "allow" }
+# unused = { priority = 0, level = "allow" }
 unsafe_code = { priority = 5, level = "forbid" }

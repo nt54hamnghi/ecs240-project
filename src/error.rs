@@ -110,6 +110,7 @@ impl<E: KindContext + Error> LocationContext for E {}
 pub struct ErrorGroup<E>(Vec<E>);
 
 impl<E> ErrorGroup<E> {
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self(Vec::new())
     }
