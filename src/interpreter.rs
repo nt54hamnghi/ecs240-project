@@ -518,18 +518,175 @@ mod tests {
         use super::super::*;
 
         #[test]
-        fn reports_expression_statement_error() {
-            let expr = Expr::new_binary(42.into(), Op::Div, 0.into());
-            let mut interpreter = Interpreter::default();
-            interpreter.lines.insert(expr.id(), 1);
-            let stmt = Stmt::new_expr(expr);
+        fn let_stmt_binds_initializer_in_current_scope() {
+            let mut runner = Interpreter::default();
 
-            let error = interpreter.exec(&stmt).unwrap_err();
+            runner.enter();
+            let stmt = Stmt::new_let(vec!["x".into()], Some(42.into()));
+            runner.exec(&stmt).unwrap();
+
+            assert!(matches!(
+                runner.locals[0].get("x"),
+                Some(Object::Value(Some(Value::Integer(42))))
+            ));
+        }
+
+        #[test]
+        fn let_stmt_without_initializer_clears_previous_binding() {
+            let mut runner = Interpreter::default();
+
+            runner.globals.insert("x".into(), 42.into());
+            let stmt = Stmt::new_let(vec!["x".into()], None);
+            runner.exec(&stmt).unwrap();
+
+            let expr = Expr::new_ident("x");
+            runner.lines.insert(expr.id(), 1);
+            let error = runner.eval(&expr).unwrap_err();
+
+            assert!(matches!(
+                error.into_inner(),
+                Error::UninitializedVariable(name) if name == "x"
+            ));
+        }
+
+        #[test]
+        fn assign_stmt_updates_resolved_enclosing_binding() {
+            let mut runner = Interpreter::default();
+
+            runner.enter();
+            runner.current_scope_mut().insert("x".into(), 0.into());
+            runner.enter();
+            let stmt = Stmt::new_assign("x".into(), 42.into());
+            runner.resolution.insert(stmt.id(), 1);
+
+            runner.exec(&stmt).unwrap();
+
+            assert!(matches!(
+                runner.locals[0].get("x"),
+                Some(Object::Value(Some(Value::Integer(42))))
+            ));
+        }
+
+        #[test]
+        fn expr_stmt_returns_normal_on_success() {
+            let mut runner = Interpreter::default();
+            let stmt = Stmt::new_expr(42.into());
+
+            let effect = runner.exec(&stmt).unwrap();
+
+            assert!(matches!(effect, Effect::Normal));
+        }
+
+        #[test]
+        fn reports_expression_statement_error() {
+            let mut runner = Interpreter::default();
+
+            let expr = Expr::new_binary(42.into(), Op::Div, 0.into());
+            runner.lines.insert(expr.id(), 1);
+            let stmt = Stmt::new_expr(expr);
+            let error = runner.exec(&stmt).unwrap_err();
 
             assert_eq!(
                 error.to_string(),
                 "[line 1] DivisionByZero: cannot divide by zero"
             );
+        }
+    }
+
+    mod call {
+        use super::super::*;
+        use rstest::rstest;
+
+        fn prepare_call(source: &str) -> (Interpreter, Expr) {
+            let ast = parse(source).unwrap();
+            let resolution = resolve(&ast).unwrap();
+            let (stmts, lines) = ast.into_parts();
+            let mut interpreter = Interpreter::new(resolution, lines);
+
+            let (binding, functions) = stmts.split_last().unwrap();
+            for stmt in functions {
+                let (_, fun) = stmt.unwrap_fun();
+                interpreter
+                    .globals
+                    .insert(fun.name.clone(), Object::Fun(Rc::clone(stmt)));
+            }
+
+            let (_, binding) = binding.unwrap_let();
+            (interpreter, binding.init.clone().unwrap())
+        }
+
+        #[test]
+        fn evaluates_arguments_in_the_caller_scope() {
+            let (mut interpreter, call) = prepare_call(
+                "fun subtract(a, b) { return a - b; }
+                 fun caller(x) { return subtract(x, 2); }
+                 let result = caller(44);",
+            );
+
+            let value = interpreter.eval(&call).unwrap().unwrap_value();
+
+            assert_eq!(value, Value::Integer(42));
+        }
+
+        #[test]
+        fn skips_statements_after_return() {
+            let (mut interpreter, call) =
+                prepare_call("fun f() { return 42; 1 / 0; } let result = f();");
+
+            let value = interpreter.eval(&call).unwrap().unwrap_value();
+
+            assert_eq!(value, Value::Integer(42));
+        }
+
+        #[rstest]
+        #[case::bare_return("fun f() { return; } let result = f();")]
+        #[case::fallthrough("fun f() {} let result = f();")]
+        fn returns_empty_value(#[case] source: &str) {
+            let (mut interpreter, call) = prepare_call(source);
+
+            let value = interpreter.eval(&call).unwrap();
+
+            assert!(matches!(value, Object::Value(None)));
+        }
+
+        #[test]
+        fn checks_arity_before_evaluating_arguments() {
+            let (mut interpreter, call) = prepare_call(
+                "fun f() {}
+                 let result = f(1 / 0);",
+            );
+
+            let error = interpreter.eval(&call).unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 2] ArityMismatch: expected 0 argument(s), got 1"
+            );
+        }
+
+        #[test]
+        fn reports_errors_at_the_return_expression() {
+            let (mut interpreter, call) = prepare_call(
+                "fun f() { return 1 / 0; }
+                 let result = f();",
+            );
+
+            let error = interpreter.eval(&call).unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 1] DivisionByZero: cannot divide by zero"
+            );
+        }
+
+        #[test]
+        fn exits_the_function_scope_after_an_error() {
+            let (mut interpreter, call) = prepare_call("fun f() { 1 / 0; } let result = f();");
+            interpreter.enter();
+
+            interpreter.eval(&call).unwrap_err();
+
+            assert_eq!(interpreter.locals.len(), 1);
         }
     }
 
