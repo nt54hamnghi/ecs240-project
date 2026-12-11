@@ -25,40 +25,47 @@ enum Effect {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    ValueConversion(#[from] value::Error),
-    IntegerOverflow,
-    DivisionByZero,
-    UninitializedVariable(String),
+    #[error("expected {expected} argument(s), got {actual}")]
     ArityMismatch { expected: usize, actual: usize },
-    ExpectedBooleanCondition,
+    #[error("cannot divide by zero")]
+    DivisionByZero,
+    #[error("'if' condition must be a boolean")]
+    ExpectedCondition,
+    #[error("expected a value, found {0}")]
+    ExpectedValue(String),
+    #[error("result is outside the i64 range")]
+    IntegerOverflow,
+    #[error("expected '{0}' to be a function")]
+    NotCallable(String),
+    #[error("unknown name '{0}'")]
+    UndefinedFun(String),
+    #[error("'{0}' was read before it had a value")]
+    UninitializedVariable(String),
+    #[error(transparent)]
+    ValueConversion(#[from] value::Error),
 }
 
 impl KindContext for Error {
     fn kind(&self) -> &'static str {
         match self {
-            Self::ValueConversion(error) => error.kind(),
-            Self::IntegerOverflow => "IntegerOverflow",
-            Self::DivisionByZero => "DivisionByZero",
-            Self::UninitializedVariable(_) => "UninitializedVariable",
             Self::ArityMismatch { .. } => "ArityMismatch",
-            Self::ExpectedBooleanCondition => "ExpectedBooleanCondition",
+            Self::DivisionByZero => "DivisionByZero",
+            Self::ExpectedCondition => "ExpectedCondition",
+            Self::ExpectedValue(_) => "ExpectedValue",
+            Self::IntegerOverflow => "IntegerOverflow",
+            Self::NotCallable(_) => "NotCallable",
+            Self::UndefinedFun(_) => "UndefinedFunction",
+            Self::UninitializedVariable(_) => "UninitializedVariable",
+            Self::ValueConversion(error) => error.kind(),
         }
     }
 }
 
-impl Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Object {
+    pub fn into_value(self) -> Result<Value, Error> {
         match self {
-            Self::ValueConversion(error) => Display::fmt(error, f),
-            Self::IntegerOverflow => f.write_str("result is outside the i64 range"),
-            Self::DivisionByZero => f.write_str("cannot divide by zero"),
-            Self::UninitializedVariable(name) => {
-                write!(f, "'{name}' was read before it had a value")
-            }
-            Self::ArityMismatch { expected, actual } => {
-                write!(f, "expected {expected} argument(s), got {actual}")
-            }
-            Self::ExpectedBooleanCondition => f.write_str("'if' condition must be a boolean"),
+            Self::Value(Some(value)) => Ok(value),
+            object => Err(Error::ExpectedValue(object.to_string())),
         }
     }
 }
@@ -184,7 +191,7 @@ impl Interpreter {
         let cond = self.eval(&stmt.cond)?;
         let Object::Value(Some(Value::Boolean(cond))) = cond else {
             let line = self.line(stmt.cond.id());
-            return Err(Error::ExpectedBooleanCondition.on(line));
+            return Err(Error::ExpectedCondition.on(line));
         };
 
         if cond {
@@ -255,7 +262,7 @@ impl Interpreter {
         let line = self.line(id);
 
         let Some(obj) = self.globals.get(&call.callee).cloned() else {
-            todo!()
+            return Err(Error::UndefinedFun(call.callee.clone()).on(line));
         };
 
         match obj {
@@ -274,9 +281,9 @@ impl Interpreter {
                     let args = self.eval_call_args(&call.args)?;
                     println(&args)
                 }
-                _ => todo!(),
+                _ => unreachable!("unregistered builtin {name}"),
             },
-            _ => todo!(),
+            Object::Value(_) => Err(Error::NotCallable(call.callee.clone()).on(line)),
         }
     }
 
@@ -311,7 +318,7 @@ impl Interpreter {
         let operand = self.eval(&expr.operand)?;
 
         let line = self.line(id);
-        let operand = operand.unwrap_value();
+        let operand = operand.into_value().map_err(|err| err.on(line))?;
         Self::apply_unary(expr.op, operand)
             .map(From::from)
             .map_err(|err| err.on(line))
@@ -335,8 +342,8 @@ impl Interpreter {
         let right = self.eval(&expr.right)?;
 
         let line = self.line(id);
-        let left = left.unwrap_value();
-        let right = right.unwrap_value();
+        let left = left.into_value().map_err(|err| err.on(line))?;
+        let right = right.into_value().map_err(|err| err.on(line))?;
         Self::apply_binary(expr.op, left, right)
             .map(From::from)
             .map_err(|err| err.on(line))
@@ -650,7 +657,7 @@ mod tests {
 
             assert_eq!(
                 error.to_string(),
-                "[line 2] ExpectedBooleanCondition: 'if' condition must be a boolean"
+                "[line 2] ExpectedCondition: 'if' condition must be a boolean"
             );
         }
 
@@ -767,6 +774,22 @@ mod tests {
         }
 
         #[test]
+        fn reports_call_to_a_global_replaced_by_a_value() {
+            let error = Interpreter::interpret(
+                "fun f() { return 1; }
+                 fun helper() { return f(); }
+                 let f = 42;
+                 fun main() { helper(); }",
+            )
+            .unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 2] NotCallable: expected 'f' to be a function"
+            );
+        }
+
+        #[test]
         fn reports_errors_at_the_return_expression() {
             let (mut interpreter, call) = prepare_call(
                 "fun f() { return 1 / 0; }
@@ -800,6 +823,21 @@ mod tests {
             let mut interpreter = Interpreter::default();
             interpreter.lines.insert(expr.id(), 1);
             interpreter.eval(expr)
+        }
+
+        #[rstest]
+        #[case::unary("-empty()")]
+        #[case::binary_left("empty() + 1")]
+        #[case::binary_right("1 + empty()")]
+        fn reports_nil_operator_operand(#[case] expr: &str) {
+            let source = format!("fun empty() {{}}\nfun main() {{ {expr}; }}");
+
+            let error = Interpreter::interpret(&source).unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 2] ExpectedValue: expected a value, found nil"
+            );
         }
 
         #[test]

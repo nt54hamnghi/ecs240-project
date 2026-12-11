@@ -25,24 +25,16 @@ impl Display for Object {
         }
     }
 }
+
 impl Object {
+    #[cfg(test)]
     pub fn unwrap_value(self) -> Value {
-        let Self::Value(Some(value)) = self else {
-            panic!()
-        };
-        value
+        self.into_value().unwrap()
     }
 
     pub fn unwrap_user_fun(self) -> Rc<Stmt> {
         let Self::UserFun(fun) = self else { panic!() };
         fun
-    }
-
-    pub fn unwrap_builtin(self) -> &'static str {
-        let Self::BuiltinFun(name) = self else {
-            panic!()
-        };
-        name
     }
 }
 
