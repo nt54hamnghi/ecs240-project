@@ -38,6 +38,10 @@ pub enum Error {
     NotCallable(String),
     #[error("expected '{0}' to be a variable")]
     NotAVariable(String),
+    #[error("expected a top-level 'main' function")]
+    MissingMain,
+    #[error("'main' must not declare parameters")]
+    MainHasParameters,
 }
 
 impl KindContext for Error {
@@ -47,6 +51,8 @@ impl KindContext for Error {
             Self::UndefinedFun(_) => "UndefinedFunction",
             Self::NotCallable(_) => "NotCallable",
             Self::NotAVariable(_) => "NotAVariable",
+            Self::MissingMain => "MissingMain",
+            Self::MainHasParameters => "MainHasParameters",
         }
     }
 }
@@ -209,11 +215,23 @@ impl<'ast> Resolver<'ast> {
         for s in stmts {
             if let StmtKind::Fun(fun_stmt) = s.kind() {
                 self.declare_fun(&fun_stmt.name, s.id());
+                if fun_stmt.name == "main" && !fun_stmt.params.is_empty() {
+                    let line = self.ast.line(s.id());
+                    self.errors.push(Error::MainHasParameters.on(line));
+                }
             }
         }
 
         for s in stmts {
             self.resolve_stmt(s);
+        }
+
+        if !self
+            .globals
+            .get("main")
+            .is_some_and(|usage| usage.kind == DeclKind::Fun)
+        {
+            self.errors.push(Error::MissingMain.on(1));
         }
 
         self.check_unused_globals();
@@ -439,17 +457,17 @@ mod tests {
     use rstest::rstest;
 
     fn forward_call() {
-        let ast = parse("fun f() { g(); } fun g() {}").unwrap();
+        let ast = parse("fun main() { g(); } fun g() {}").unwrap();
 
         assert!(resolve(&ast).unwrap().is_empty());
     }
 
     #[rstest]
-    #[case::empty("")]
-    #[case::global_read("let x = 1; fun f() { return x; }")]
-    #[case::global_write("let x; fun f() { x = 1; }")]
+    #[case::empty_main("fun main() {}")]
+    #[case::global_read("let x = 1; fun main() { return x; }")]
+    #[case::global_write("let x; fun main() { x = 1; }")]
     #[case::caller_local(
-        "let x = 10; fun foo() { return x; } fun bar() { let x = 20; return foo(); }"
+        "let x = 10; fun foo() { return x; } fun main() { let x = 20; return foo(); }"
     )]
     fn no_local_distances(#[case] source: &str) {
         let ast = parse(source).unwrap();
@@ -459,7 +477,7 @@ mod tests {
 
     #[test]
     fn assignment_distances() {
-        let ast = parse("fun f(x, y) { x = y; }").unwrap();
+        let ast = parse("fun f(x, y) { x = y; } fun main() {}").unwrap();
         let res_map = resolve(&ast).unwrap();
         let StmtKind::Fun(fun) = ast.stmts()[0].kind() else {
             panic!("expected a function");
@@ -476,8 +494,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::outer("fun f(x) { if (true) { return x; } }", 1)]
-    #[case::shadowed("fun f(x) { if (true) { let x; return x; } }", 0)]
+    #[case::outer("fun f(x) { if (true) { return x; } } fun main() {}", 1)]
+    #[case::shadowed("fun f(x) { if (true) { let x; return x; } } fun main() {}", 0)]
     fn nested_read_distance(#[case] source: &str, #[case] distance: usize) {
         let ast = parse(source).unwrap();
         let res_map = resolve(&ast).unwrap();
@@ -498,31 +516,44 @@ mod tests {
     }
 
     #[rstest]
+    #[case::empty_program("", &["[line 1] MissingMain: expected a top-level 'main' function"])]
+    #[case::main_variable(
+        "let main = 1; fun f() {}",
+        &["[line 1] MissingMain: expected a top-level 'main' function"]
+    )]
+    #[case::shadowed_main(
+        "fun main() {} let main = 1;",
+        &["[line 1] MissingMain: expected a top-level 'main' function"]
+    )]
+    #[case::main_with_parameters(
+        "fun helper() {}\nfun main(x) { return x; }",
+        &["[line 2] MainHasParameters: 'main' must not declare parameters"]
+    )]
     #[case::later_global(
-        "fun f() { return x; }\nlet x = 1;",
+        "fun main() { return x; }\nlet x = 1;",
         &["[line 1] UndefinedVariable: unknown name 'x'"]
     )]
     #[case::block_local(
-        "fun f() {\nif (true) { let x; } else { return x; }\n}",
+        "fun main() {\nif (true) { let x; } else { return x; }\n}",
         &["[line 2] UndefinedVariable: unknown name 'x'"]
     )]
     #[case::unknown_callee_and_arg(
-        "fun f() {\nmissing(\nx);\n}",
+        "fun main() {\nmissing(\nx);\n}",
         &[
             "[line 2] UndefinedFunction: unknown name 'missing'",
             "[line 3] UndefinedVariable: unknown name 'x'",
         ]
     )]
     #[case::global_variable_called(
-        "let x;\nfun f() { x(); }",
+        "let x;\nfun main() { x(); }",
         &["[line 2] NotCallable: expected 'x' to be a function"]
     )]
     #[case::shadowed_callee(
-        "fun f() {}\nfun g(f) { f(); }",
+        "fun f() {}\nfun g(f) { f(); }\nfun main() {}",
         &["[line 2] NotCallable: expected 'f' to be a function"]
     )]
     #[case::function_used_as_variable(
-        "fun f() {}\nfun g() {\nf = 1;\nreturn f;\n}",
+        "fun f() {}\nfun main() {\nf = 1;\nreturn f;\n}",
         &[
             "[line 3] NotAVariable: expected 'f' to be a variable",
             "[line 4] NotAVariable: expected 'f' to be a variable",
@@ -538,18 +569,18 @@ mod tests {
 
     #[rstest]
     #[case::local(
-        "fun f() {\nlet x = 1;\nlet x = 2;\nreturn x;\n}",
+        "fun main() {\nlet x = 1;\nlet x = 2;\nreturn x;\n}",
         &["[line 3] DuplicateDeclaration: 'x' is already declared in this scope"]
     )]
     #[case::parameter(
-        "fun f(x) {\nlet x;\n}",
+        "fun f(x) {\nlet x;\n}\nfun main() {}",
         &["[line 2] DuplicateDeclaration: 'x' is already declared in this scope"]
     )]
     #[case::function(
-        "fun f() {}\nfun f() {}",
+        "fun f() {}\nfun f() {}\nfun main() {}",
         &["[line 2] DuplicateDeclaration: 'f' is already declared in this scope"]
     )]
-    #[case::shadowing("fun f(x) { if (true) { let x; return x; } }", &[])]
+    #[case::shadowing("fun f(x) { if (true) { let x; return x; } } fun main() {}", &[])]
     fn duplicate_decl(#[case] source: &str, #[case] expected: &[&str]) {
         let ast = parse(source).unwrap();
         let (warns, errors) = analyze(&ast);
@@ -565,26 +596,29 @@ mod tests {
 
     #[rstest]
     #[case::local_write(
-        "fun f() {\nlet x;\nx = 1;\n}",
+        "fun main() {\nlet x;\nx = 1;\n}",
         &[
-            "[line 1] UnusedFunction: 'f' is never called",
+            "[line 1] UnusedFunction: 'main' is never called",
             "[line 2] UnusedVariable: 'x' is never read",
         ]
     )]
     #[case::global_write(
-        "let x;\nfun f() { x = 1; }",
+        "let x;\nfun main() { x = 1; }",
         &[
             "[line 1] UnusedVariable: 'x' is never read",
-            "[line 2] UnusedFunction: 'f' is never called",
+            "[line 2] UnusedFunction: 'main' is never called",
         ]
     )]
     #[case::read_then_write(
-        "fun f(x) { x; x = 1; }",
-        &["[line 1] UnusedFunction: 'f' is never called"]
+        "fun f(x) { x; x = 1; }\nfun main() {}",
+        &[
+            "[line 1] UnusedFunction: 'f' is never called",
+            "[line 2] UnusedFunction: 'main' is never called",
+        ]
     )]
     #[case::global_read_and_call(
-        "let x = 1;\nfun f() { g(x); }\nfun g(a) { return a; }",
-        &["[line 2] UnusedFunction: 'f' is never called"]
+        "let x = 1;\nfun main() { g(x); }\nfun g(a) { return a; }",
+        &["[line 2] UnusedFunction: 'main' is never called"]
     )]
     fn unused(#[case] source: &str, #[case] expected: &[&str]) {
         let ast = parse(source).unwrap();
@@ -597,11 +631,14 @@ mod tests {
 
     #[test]
     fn failed_call_counts_as_use() {
-        let ast = parse("fun f() {\nlet x = 1;\nx();\n}").unwrap();
+        let ast = parse("fun main() {\nlet x = 1;\nx();\n}").unwrap();
         let (warns, errors) = analyze(&ast);
         let messages: Vec<_> = warns.iter().map(ToString::to_string).collect();
 
-        assert_eq!(messages, ["[line 1] UnusedFunction: 'f' is never called"]);
+        assert_eq!(
+            messages,
+            ["[line 1] UnusedFunction: 'main' is never called"]
+        );
         assert_eq!(errors.len(), 1);
         assert_eq!(
             errors[0].to_string(),
@@ -611,7 +648,7 @@ mod tests {
 
     #[test]
     fn warning_order() {
-        let ast = parse("let z, a;\nfun f() { let y; let y; }\nlet b;").unwrap();
+        let ast = parse("let z, a;\nfun main() { let y; let y; }\nlet b;").unwrap();
         let (warns, errors) = analyze(&ast);
         let messages: Vec<_> = warns.iter().map(ToString::to_string).collect();
 
@@ -621,7 +658,7 @@ mod tests {
                 "[line 1] UnusedVariable: 'a' is never read",
                 "[line 1] UnusedVariable: 'z' is never read",
                 "[line 2] DuplicateDeclaration: 'y' is already declared in this scope",
-                "[line 2] UnusedFunction: 'f' is never called",
+                "[line 2] UnusedFunction: 'main' is never called",
                 "[line 2] UnusedVariable: 'y' is never read",
                 "[line 3] UnusedVariable: 'b' is never read",
             ]

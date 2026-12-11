@@ -4,7 +4,7 @@ use std::ops::Not;
 use std::rc::Rc;
 
 use crate::ast::expr::{CallExpr, Expr, ExprKind, Op};
-use crate::ast::stmt::{Block, Stmt, StmtKind};
+use crate::ast::stmt::{Block, FunStmt, Stmt, StmtKind};
 use crate::ast::{NodeId, SourceLines};
 use crate::error::{KindContext, Located, LocationContext};
 use crate::parse;
@@ -141,6 +141,15 @@ impl Interpreter {
             let effect = interpreter.exec(&stmt)?;
             assert!(matches!(effect, Effect::Normal));
         }
+
+        let fun = interpreter
+            .globals
+            .get("main")
+            .cloned()
+            .unwrap()
+            .unwrap_fun();
+        let (_, main) = fun.unwrap_fun();
+        interpreter.call_user_fun(main, Vec::new())?;
         Ok(())
     }
 
@@ -271,20 +280,28 @@ impl Interpreter {
                 let (_, fun) = stmt.unwrap_fun();
                 check_arity(&fun.params, &call.args).map_err(|err| err.on(line))?;
                 let args = self.eval_call_args(&call.args)?;
-                self.enter();
-                let pairs = fun.params.iter().cloned().zip(args);
-                self.current_scope_mut().extend(pairs);
-                let result = self.exec_stmts(&fun.body);
-                self.exit();
-
-                match result? {
-                    Effect::Normal => Ok(Object::Value(None)),
-                    Effect::Return(value) => Ok(value),
-                    Effect::Break => unreachable!("break escaped a function body"),
-                }
+                self.call_user_fun(fun, args)
             }
             Object::Builtin => todo!(),
             _ => todo!(),
+        }
+    }
+
+    fn call_user_fun(
+        &mut self,
+        fun: &FunStmt,
+        args: Vec<Object>,
+    ) -> Result<Object, Located<Error>> {
+        self.enter();
+        let pairs = fun.params.iter().cloned().zip(args);
+        self.current_scope_mut().extend(pairs);
+        let result = self.exec_stmts(&fun.body);
+        self.exit();
+
+        match result? {
+            Effect::Normal => Ok(Object::Value(None)),
+            Effect::Return(value) => Ok(value),
+            Effect::Break => unreachable!("break escaped a function body"),
         }
     }
 
@@ -518,6 +535,17 @@ mod tests {
         use super::super::*;
 
         #[test]
+        fn interpret_runs_main_after_initializing_globals() {
+            let error = Interpreter::interpret("let divisor = 0;\nfun main() { 1 / divisor; }")
+                .unwrap_err();
+
+            assert_eq!(
+                error.to_string(),
+                "[line 2] DivisionByZero: cannot divide by zero"
+            );
+        }
+
+        #[test]
         fn let_stmt_binds_initializer_in_current_scope() {
             let mut runner = Interpreter::default();
 
@@ -598,7 +626,7 @@ mod tests {
         use rstest::rstest;
 
         fn prepare_call(source: &str) -> (Interpreter, Expr) {
-            let ast = parse(source).unwrap();
+            let ast = parse(&format!("fun main() {{}}\n{source}")).unwrap();
             let resolution = resolve(&ast).unwrap();
             let (stmts, lines) = ast.into_parts();
             let mut interpreter = Interpreter::new(resolution, lines);
@@ -660,7 +688,7 @@ mod tests {
 
             assert_eq!(
                 error.to_string(),
-                "[line 2] ArityMismatch: expected 0 argument(s), got 1"
+                "[line 3] ArityMismatch: expected 0 argument(s), got 1"
             );
         }
 
@@ -675,7 +703,7 @@ mod tests {
 
             assert_eq!(
                 error.to_string(),
-                "[line 1] DivisionByZero: cannot divide by zero"
+                "[line 2] DivisionByZero: cannot divide by zero"
             );
         }
 
