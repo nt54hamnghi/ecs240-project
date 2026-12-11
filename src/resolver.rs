@@ -227,12 +227,10 @@ impl<'ast> Resolver<'ast> {
             self.resolve_stmt(s);
         }
 
-        if !self
-            .globals
-            .get("main")
-            .is_some_and(|usage| usage.kind == DeclKind::Fun)
-        {
-            self.errors.push(Error::MissingMain.on(1));
+        match self.globals.get_mut("main") {
+            // The interpreter calls the entry point implicitly.
+            Some(usage) if usage.kind == DeclKind::Fun => usage.used = true,
+            _ => self.errors.push(Error::MissingMain.on(1)),
         }
 
         self.check_unused_globals();
@@ -593,28 +591,19 @@ mod tests {
     #[rstest]
     #[case::local_write(
         "fun main() {\nlet x;\nx = 1;\n}",
-        &[
-            "[line 1] UnusedFunction: 'main' is never called",
-            "[line 2] UnusedVariable: 'x' is never read",
-        ]
+        &["[line 2] UnusedVariable: 'x' is never read"]
     )]
     #[case::global_write(
         "let x;\nfun main() { x = 1; }",
-        &[
-            "[line 1] UnusedVariable: 'x' is never read",
-            "[line 2] UnusedFunction: 'main' is never called",
-        ]
+        &["[line 1] UnusedVariable: 'x' is never read"]
     )]
     #[case::read_then_write(
         "fun f(x) { x; x = 1; }\nfun main() {}",
-        &[
-            "[line 1] UnusedFunction: 'f' is never called",
-            "[line 2] UnusedFunction: 'main' is never called",
-        ]
+        &["[line 1] UnusedFunction: 'f' is never called"]
     )]
     #[case::global_read_and_call(
         "let x = 1;\nfun main() { g(x); }\nfun g(a) { return a; }",
-        &["[line 2] UnusedFunction: 'main' is never called"]
+        &[]
     )]
     fn unused(#[case] source: &str, #[case] expected: &[&str]) {
         let ast = parse(source).unwrap();
@@ -629,12 +618,8 @@ mod tests {
     fn failed_call_counts_as_use() {
         let ast = parse("fun main() {\nlet x = 1;\nx();\n}").unwrap();
         let (warns, errors) = analyze(&ast);
-        let messages: Vec<_> = warns.iter().map(ToString::to_string).collect();
 
-        assert_eq!(
-            messages,
-            ["[line 1] UnusedFunction: 'main' is never called"]
-        );
+        assert!(warns.is_empty());
         assert_eq!(errors.len(), 1);
         assert_eq!(
             errors[0].to_string(),
@@ -654,7 +639,6 @@ mod tests {
                 "[line 1] UnusedVariable: 'a' is never read",
                 "[line 1] UnusedVariable: 'z' is never read",
                 "[line 2] DuplicateDeclaration: 'y' is already declared in this scope",
-                "[line 2] UnusedFunction: 'main' is never called",
                 "[line 2] UnusedVariable: 'y' is never read",
                 "[line 3] UnusedVariable: 'b' is never read",
             ]
