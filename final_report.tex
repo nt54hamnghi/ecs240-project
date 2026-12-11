@@ -179,8 +179,8 @@ arguments, unreachable statements, and loops without a \texttt{break}.
 for function definitions, parameters, and calls, but the interpreter
 cannot execute them yet. Alphalyzer detects duplicate declarations and
 unused parameters. Checks for wrong numbers of arguments and loops
-without a \texttt{break} were written but not integrated. The CFG and
-the unreachable-statement check were not implemented.
+without a \texttt{break} were written but not integrated. The CFG was
+only started, and the unreachable-statement check was not implemented.
 
 \subsection{Reach Goal}
 CFG-based checks for unreachable blocks and possibly uninitialized
@@ -526,7 +526,7 @@ interpreter, and \texttt{alpha check} sends it to the analyzer.
 \node[data] (ast) at (5.5,0) {AST};
 \node[part] (int) at (7.6,1.1) {Interpreter};
 \node[part] (chk) at (7.6,0) {Analyzer\\(resolver)};
-\node[todo] (cfg) at (7.6,-1.1) {CFG + data\\flow analysis};
+\node[part] (cfg) at (7.6,-1.1) {CFG builder\\(not integrated)};
 \node[data] (out1) at (10.1,1.1) {Output or\\runtime error};
 \node[data] (out2) at (10.1,-0.55) {Diagnostics};
 \draw[flow] (src) -- (lex);
