@@ -127,25 +127,19 @@ shares their focus on explaining a problem rather than only reporting
 it.
 
 \subsection{Response to Proposal Feedback}
-Based on the feedback on our proposal and presentation, we made five
-changes.
-\begin{itemize}
-    \setlength{\itemsep}{0pt}
-    \item \textbf{Precise semantics.} Section~3 defines Alpha as a set of
-    $(\texttt{INPUT}, \texttt{prog}, \texttt{OUTPUT})$ triples and
-    settles edge cases such as reading an unassigned variable.
-    \item \textbf{Errors and warnings.} Section~3 lists every problem,
-    the component that detects it, and whether it is an error or a
-    warning.
-    \item \textbf{All problems at once.} \texttt{alpha check} runs every
-    check in one pass and reports all problems together. We chose not to
-    add flags for disabling individual checks, and \texttt{alpha run}
-    reports errors but not warnings.
-    \item \textbf{One loop form.} Section~3.2 shows how \texttt{while}
-    and \texttt{for} are written with \texttt{loop} and \texttt{break}.
-    \item \textbf{Clearer motivation.} Section~1.1 ties the design to the
-    cost of dead code and to path-dependent reachability.
-\end{itemize}
+The feedback on our proposal and presentation led to five changes. The
+semantics in Section~3 is now a set of
+$(\texttt{INPUT}, \texttt{prog}, \texttt{OUTPUT})$ triples rather than a
+pointer to the interpreter, and it settles edge cases such as reading an
+unassigned variable. Section~3 also lists every problem Alpha reports,
+which component detects it, and whether it is an error or a warning. On
+the question of choosing checks, we kept things simple. \texttt{alpha
+check} always runs every check and reports everything together, and
+\texttt{alpha run} reports errors but not warnings. Someone asked during
+the presentation why Alpha has only one loop, so Section~3.2 shows how
+\texttt{while} and \texttt{for} are written with \texttt{loop} and
+\texttt{break}. Finally, we made the motivation in Section~1.1 more
+concrete.
 
 % =====================================================================
 \section{Goals}
@@ -595,7 +589,8 @@ lines are kept in a separate table indexed by that ID.
     \setlength{\itemsep}{0pt}
     \item \textbf{Working on the same parser.} Three of us edited
     \texttt{parser.rs} at the same time, which caused frequent merge
-    conflicts, and at one point \texttt{main} did not compile. We fixed
+    conflicts. At one point \texttt{main} did not even compile, because a
+    lexer change had been pushed with a missing semicolon and comma. We fixed
     this by working on short feature branches, reviewing them in pull
     requests, and merging them into a shared integration branch first.
     \item \textbf{Error recovery.} If the parser restarts at the wrong
@@ -625,8 +620,9 @@ lines are kept in a separate table indexed by that ID.
     could not merge it in time.
     \item \textbf{Large integer literals.} An integer literal that does
     not fit in 64 bits, such as a 20-digit number, crashes the parser
-    instead of producing an error. The lexer accepts any sequence of
-    digits, and the parser assumes the value fits in an \texttt{i64}.
+    instead of producing an error. We only noticed this while preparing
+    examples for this report. The lexer accepts any sequence of digits,
+    and the parser assumes the value fits in an \texttt{i64}.
     \item \textbf{Consistency between the two tools.} Section~3 gives the
     interpreter and the analyzer a shared specification, but without a
     working interpreter we could not test whether they agree.
@@ -718,9 +714,9 @@ instead. For example, $-7 / 3$ evaluates to $-2$, while
 \texttt{1 \& true}, dividing by zero, and negating $-2^{63}$ each return
 the expected error. All \textbf{349 unit tests} on the branch pass.
 
-In short, we built a reliable front end and the core of a static
-analyzer that report every syntax and naming problem in a file in one
-pass, together with a precise semantics (Section~3) that can guide the
+So, where we ended up is a reliable front end and the core of a static
+analyzer, which together report every syntax and naming problem in a
+file in one pass, plus a precise semantics (Section~3) to guide the
 rest of the interpreter.
 
 \subsection{Features Completed and Not Completed}
@@ -812,9 +808,9 @@ keeping it.
 
 % =====================================================================
 \section{Conclusions}
-This project showed us how much work separates a grammar on paper from
-a front end that handles real input well. One lesson was about
-metadata. Storing source lines in a table indexed by node IDs, instead
+Honestly, we underestimated the front end. Writing down a grammar was
+quick, but getting a parser that handles real, broken input well took
+most of our time. One lesson was about metadata. Storing source lines in a table indexed by node IDs, instead
 of inside every AST node, kept the AST small, while still letting every
 later stage report where a problem came from. Carrying that line
 information through the whole pipeline, from tokens to runtime errors,
@@ -827,8 +823,8 @@ If we did the project again, we would agree on the AST and the error
 interfaces first and start the interpreter and analyzer earlier,
 instead of building them after the parser was finished. We would also
 add a \texttt{nil} value to the language, so that a function without a
-\texttt{return} value could still be used in an expression. We enjoyed
-the project and plan to continue. Our next steps are statement execution and function calls
+\texttt{return} value could still be used in an expression. Even so, we
+enjoyed it and plan to keep going. Our next steps are statement execution and function calls
 in the interpreter, merging the arity and loop checks, connecting the
 CFG builder for unreachable-code detection, and adding a \texttt{print}
 statement. A \texttt{print} statement would also let Alpha draw ASCII
