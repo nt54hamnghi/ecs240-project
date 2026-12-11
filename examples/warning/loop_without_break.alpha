@@ -1,0 +1,8 @@
+fun main() {
+  loop {
+    return;
+  }
+}
+
+// warning: [line 1] UnusedFunction: 'main' is never called
+// warning: [line 2] LoopWithoutBreak: loop has no 'break' targeting it

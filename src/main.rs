@@ -1,9 +1,8 @@
-use alpha_lang::checker::AstChecker;
 use clap::Parser;
 use std::io::{self, Write};
 use std::path::Path;
 
-use alpha_lang::{analyze, interpret, parse};
+use alpha_lang::{analyze, checker, interpret, parse};
 use cli::{Cli, Command};
 
 mod cli;
@@ -70,6 +69,10 @@ fn check(path: &Path) -> color_eyre::Result<()> {
     let (warnings, errors) = analyze(&ast);
 
     for warning in warnings.iter() {
+        eprintln!("warning: {warning}");
+    }
+
+    for warning in checker::check(&ast).iter() {
         eprintln!("warning: {warning}");
     }
 
