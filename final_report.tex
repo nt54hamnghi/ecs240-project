@@ -24,7 +24,6 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
 
-\newcommand{\placeholder}[1]{\par\noindent\textit{[TODO: #1]}\par}
 
 \begin{document}
 
@@ -448,7 +447,6 @@ rejects it, or running it ends in $\mathsf{err}(k, \ell)$. A
 contains a mistake. Table~\ref{tab:checks} lists every problem Alpha
 reports, the component that detects it, and whether it is an error or a
 warning.
-% TODO(team): confirm this split and which analyzer checks exist.
 
 \begin{table}[h]
 \centering
@@ -772,7 +770,6 @@ across 97 commits. The separate checker adds about 340 more lines.
 \section{Contribution Statement}
 
 \subsection{Contributors}
-% TODO(team): each member confirms or edits their own entry.
 \begin{itemize}
     \setlength{\itemsep}{2pt}
     \item \textbf{Chang Nguyen} wrote the grammar and implementation
@@ -786,14 +783,14 @@ across 97 commits. The separate checker adds about 340 more lines.
     presented the progress, challenges, and question slides of our
     presentation, and he wrote this report from the inputs of all three
     members.
-    \item \textbf{Nguyen Ho} \placeholder{Nguyen's contribution, 2--3
-    sentences (for example, the AST checker for arity and loops, the
-    \texttt{check} command and its diagnostic output, and his proposal and
-    slide sections).}
+    \item \textbf{Nguyen Ho} wrote the syntax and semantics section of the
+    proposal and the introduction, problem, and language slides of our
+    presentation. In the code, he implemented parts of the parser, the
+    AST-based checker for arity and loops, and a diagnostic system that
+    prints readable errors and warnings.
 \end{itemize}
 
 \subsection{AI Statement}
-% TODO(team): Nguyen adds how he used AI; Nirak confirms his part.
 All three of us used AI assistants. Chang used them to research
 unfamiliar topics, to review designs for correctness and completeness,
 to review code for bugs and edge cases, to write tests, and for
@@ -802,7 +799,10 @@ single errors with error groups, and adding conversions from Rust values
 to runtime values. Nirak used Claude to explain Rust and parsing
 concepts, to suggest and review implementations of his parser functions
 and tests, which he typed, tested, and committed himself, and to help
-structure and edit this report. \placeholder{Nguyen's AI use.} AI was
+structure and edit this report. Nguyen, who was new to Rust, used AI to
+explain Rust constructs in his teammates' code, to help debug, and to
+check his understanding through Socratic-style questions while
+implementing features. AI was
 most helpful for reviewing code and for repetitive edits. It was less
 helpful when it suggested features beyond the scope of our proposal, so
 we checked every suggestion against our plan and our tests before
@@ -810,7 +810,6 @@ keeping it.
 
 % =====================================================================
 \section{Conclusions}
-% TODO(team): Nguyen adds 1--2 points; Nirak confirms his.
 This project showed us how much work separates a grammar on paper from
 a front end that handles real input well. One lesson was about
 metadata. Storing source lines in a table indexed by node IDs, instead
