@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub mod expr;
@@ -47,21 +48,23 @@ impl DerefMut for SourceLines {
     }
 }
 
+type Stmt = Rc<stmt::Stmt>;
+
 #[derive(Debug)]
 pub struct Ast {
-    stmts: Vec<stmt::Stmt>,
+    stmts: Vec<Stmt>,
     lines: SourceLines,
 }
 
 impl Ast {
-    pub fn new(stmts: Vec<stmt::Stmt>, lines: HashMap<NodeId, usize>) -> Self {
+    pub fn new(stmts: Vec<Stmt>, lines: HashMap<NodeId, usize>) -> Self {
         Self {
             stmts,
             lines: SourceLines(lines),
         }
     }
 
-    pub fn stmts(&self) -> &[stmt::Stmt] {
+    pub fn stmts(&self) -> &[Rc<stmt::Stmt>] {
         self.stmts.as_slice()
     }
 
@@ -71,7 +74,7 @@ impl Ast {
     }
 
     /// Consumes the AST and returns its statements and source line mappings.
-    pub fn into_parts(self) -> (Vec<stmt::Stmt>, SourceLines) {
+    pub fn into_parts(self) -> (Vec<Stmt>, SourceLines) {
         (self.stmts, self.lines)
     }
 }

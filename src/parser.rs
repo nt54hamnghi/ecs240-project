@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::iter::Peekable;
+use std::rc::Rc;
 
 use color_eyre::Section;
 use color_eyre::eyre::{Report, eyre};
@@ -94,7 +95,7 @@ impl<'src> Parser<'src> {
     }
 
     // <prog> ::= <stmt>*
-    fn prog(&mut self) -> Result<Vec<Stmt>, ErrorGroup> {
+    fn prog(&mut self) -> Result<Vec<Rc<Stmt>>, ErrorGroup> {
         let mut prog = Vec::new();
         let mut errors = ErrorGroup::new();
 
@@ -102,7 +103,7 @@ impl<'src> Parser<'src> {
             match self.check_end() {
                 Ok(true) => break,
                 Ok(false) => match self.stmt() {
-                    Ok(stmt) => prog.push(stmt),
+                    Ok(stmt) => prog.push(Rc::new(stmt)),
                     Err(grp) => {
                         errors.merge(grp);
                         errors.merge(self.sync_top_level());
@@ -1471,7 +1472,9 @@ mod tests {
             ]
         )]
         fn prog(#[case] source: &str, #[case] expected: Vec<Stmt>) {
-            assert_eq!(Parser::new(source).prog().unwrap(), expected);
+            let expected: Vec<_> = expected.into_iter().map(Rc::new).collect();
+            let stmts = Parser::new(source).prog().unwrap();
+            assert_eq!(stmts, expected);
         }
 
         #[rstest]

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::{self, Display};
 use std::ops::Not;
+use std::rc::Rc;
 
 use crate::ast::expr::{Expr, ExprKind, Op};
 use crate::ast::stmt::{Stmt, StmtKind};
@@ -11,15 +12,7 @@ use crate::resolver::{Resolution, resolve};
 use crate::value::{self, Value};
 
 pub fn interpret(source: &str) -> color_eyre::Result<()> {
-    let ast = parse(source)?;
-    let res = resolve(&ast)?;
-    let (stmts, lines) = ast.into_parts();
-
-    let mut runner = Interpreter::new(res, lines);
-    for stmt in stmts {
-        runner.exec(&stmt)?;
-    }
-    Ok(())
+    todo!()
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -57,10 +50,10 @@ impl Display for Error {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum Object {
     Value(Value),
-    Fun,
+    Fun(Rc<Stmt>),
     Builtin,
 }
 
@@ -68,7 +61,7 @@ impl Object {
     fn into_value(self) -> Result<Value, Error> {
         match self {
             Self::Value(value) => Ok(value),
-            Self::Fun | Self::Builtin => Err(Error::ExpectedValue),
+            Self::Fun(_) | Self::Builtin => Err(Error::ExpectedValue),
         }
     }
 }
@@ -90,6 +83,18 @@ impl Interpreter {
             resolution,
             lines,
         }
+    }
+
+    pub fn interpret(source: &str) -> color_eyre::Result<()> {
+        let ast = parse(source)?;
+        let res = resolve(&ast)?;
+        let (stmts, lines) = ast.into_parts();
+
+        let mut interpreter = Interpreter::new(res, lines);
+        for stmt in stmts {
+            interpreter.exec(&stmt)?;
+        }
+        Ok(())
     }
 
     fn exec(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
@@ -164,7 +169,7 @@ impl Interpreter {
         let line = self.line(id);
         self.scope(id)
             .get(ident)
-            .copied()
+            .cloned()
             .ok_or_else(|| Error::UninitializedVariable(ident.to_owned()).on(line))
     }
 
@@ -344,8 +349,9 @@ mod tests {
     #[case::not_false(Op::Not, Expr::new_bool(false), Value::Boolean(true))]
     fn evaluates_unary_expr(#[case] op: Op, #[case] operand: Expr, #[case] expected: Value) {
         let expr = Expr::new_unary(op, operand);
+        let value = eval_expr(&expr).unwrap().into_value().unwrap();
 
-        assert_eq!(eval_expr(&expr).unwrap(), Object::Value(expected));
+        assert_eq!(value, expected);
     }
 
     #[rstest]
@@ -386,9 +392,9 @@ mod tests {
         #[case] expected: i64,
     ) {
         let expr = Expr::new_binary(left.into(), op, right.into());
+        let value = eval_expr(&expr).unwrap().into_value().unwrap();
 
-        let result = eval_expr(&expr).unwrap();
-        assert_eq!(result, Object::Value(Value::Integer(expected)));
+        assert_eq!(value, Value::Integer(expected));
     }
 
     #[rstest]
@@ -411,9 +417,9 @@ mod tests {
         #[case] expected: bool,
     ) {
         let expr = Expr::new_binary(left.into(), op, right.into());
+        let value = eval_expr(&expr).unwrap().into_value().unwrap();
 
-        let result = eval_expr(&expr).unwrap();
-        assert_eq!(result, Object::Value(Value::Boolean(expected)));
+        assert_eq!(value, Value::Boolean(expected));
     }
 
     #[rstest]
@@ -432,9 +438,9 @@ mod tests {
         #[case] expected: bool,
     ) {
         let expr = Expr::new_binary(left.into(), op, right.into());
+        let value = eval_expr(&expr).unwrap().into_value().unwrap();
 
-        let result = eval_expr(&expr).unwrap();
-        assert_eq!(result, Object::Value(Value::Boolean(expected)));
+        assert_eq!(value, Value::Boolean(expected));
     }
 
     #[rstest]
