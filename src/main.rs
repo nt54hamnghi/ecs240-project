@@ -65,21 +65,18 @@ fn repl() -> color_eyre::Result<()> {
 }
 
 fn check(path: &Path) -> color_eyre::Result<()> {
-    // Read the source file
     let source = std::fs::read_to_string(path)?;
-
-    // Collect ast and parsing diagnostic
     let ast = parse(&source)?;
-    let (warns, errors) = analyze(&ast);
+    let (warnings, errors) = analyze(&ast);
 
-    //TODO: Perform static analysis on the AST and collect diagnostics
-    // let analysis_diagnostics = analyzer::analyze(&ast);
-    // diagnostics.extend(analysis_diagnostics);
+    for warning in warnings.iter() {
+        eprintln!("warning: {warning}");
+    }
 
-    //TODO: Report diagnostics by printing all errors and return Err
+    if !errors.is_empty() {
+        return Err(errors.into());
+    }
 
-    // Report success
-    // println!("No syntax errors found.");
-
+    println!("No errors found.");
     Ok(())
 }
