@@ -3,7 +3,7 @@ use std::fmt::{self, Display};
 use std::ops::Not;
 use std::rc::Rc;
 
-use crate::ast::expr::{Expr, ExprKind, Op};
+use crate::ast::expr::{CallExpr, Expr, ExprKind, Op};
 use crate::ast::stmt::{Block, Stmt, StmtKind};
 use crate::ast::{NodeId, SourceLines};
 use crate::error::{KindContext, Located, LocationContext};
@@ -15,13 +15,20 @@ pub fn interpret(source: &str) -> color_eyre::Result<()> {
     todo!()
 }
 
+#[derive(Debug)]
+enum Effect {
+    Normal,
+    Break,
+    Return(Object),
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     ValueConversion(#[from] value::Error),
     IntegerOverflow,
     DivisionByZero,
     UninitializedVariable(String),
-    ExpectedValue,
+    ArityMismatch { expected: usize, actual: usize },
 }
 
 impl KindContext for Error {
@@ -31,7 +38,7 @@ impl KindContext for Error {
             Self::IntegerOverflow => "IntegerOverflow",
             Self::DivisionByZero => "DivisionByZero",
             Self::UninitializedVariable(_) => "UninitializedVariable",
-            Self::ExpectedValue => "ExpectedValue",
+            Self::ArityMismatch { .. } => "ArityMismatch",
         }
     }
 }
@@ -45,24 +52,49 @@ impl Display for Error {
             Self::UninitializedVariable(name) => {
                 write!(f, "'{name}' was read before it had a value")
             }
-            Self::ExpectedValue => f.write_str("expected a value, found a function"),
+            Self::ArityMismatch { expected, actual } => {
+                write!(f, "expected {expected} argument(s), got {actual}")
+            }
         }
     }
 }
 
 #[derive(Debug, Clone)]
 enum Object {
-    Value(Value),
+    Value(Option<Value>),
     Fun(Rc<Stmt>),
     Builtin,
 }
 
 impl Object {
-    fn into_value(self) -> Result<Value, Error> {
-        match self {
-            Self::Value(value) => Ok(value),
-            Self::Fun(_) | Self::Builtin => Err(Error::ExpectedValue),
-        }
+    fn unwrap_value(self) -> Value {
+        let Self::Value(Some(value)) = self else {
+            panic!()
+        };
+        value
+    }
+
+    fn unwrap_fun(self) -> Rc<Stmt> {
+        let Self::Fun(fun) = self else { panic!() };
+        fun
+    }
+}
+
+impl From<Value> for Object {
+    fn from(value: Value) -> Self {
+        Self::Value(Some(value))
+    }
+}
+
+impl From<i64> for Object {
+    fn from(value: i64) -> Self {
+        Value::from(value).into()
+    }
+}
+
+impl From<bool> for Object {
+    fn from(value: bool) -> Self {
+        Value::from(value).into()
     }
 }
 
@@ -106,12 +138,13 @@ impl Interpreter {
         }
 
         for stmt in stmts {
-            interpreter.exec(&stmt)?;
+            let effect = interpreter.exec(&stmt)?;
+            assert!(matches!(effect, Effect::Normal));
         }
         Ok(())
     }
 
-    fn exec(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
         match stmt.kind() {
             StmtKind::Let(_) => self.exec_let_stmt(stmt),
             StmtKind::Assign(_) => self.exec_assign_stmt(stmt),
@@ -121,18 +154,28 @@ impl Interpreter {
             StmtKind::Return(_) => self.exec_return_stmt(stmt),
             StmtKind::Expr(_) => self.exec_expr_stmt(stmt),
             // Function declarations are registered upfront before execution.
-            StmtKind::Fun(_) => Ok(()),
+            StmtKind::Fun(_) => Ok(Effect::Normal),
         }
     }
 
-    fn exec_block(&mut self, block: &Block) -> Result<(), Located<Error>> {
+    fn exec_stmts(&mut self, stmts: &[Stmt]) -> Result<Effect, Located<Error>> {
+        for stmt in stmts {
+            let flow = self.exec(stmt)?;
+            if !matches!(flow, Effect::Normal) {
+                return Ok(flow);
+            }
+        }
+        Ok(Effect::Normal)
+    }
+
+    fn exec_block(&mut self, block: &Block) -> Result<Effect, Located<Error>> {
         self.enter();
-        let result = block.iter().try_for_each(|stmt| self.exec(stmt));
+        let result = self.exec_stmts(block);
         self.exit();
         result
     }
 
-    fn exec_let_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec_let_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
         let (_, let_stmt) = stmt.unwrap_let();
         let init = let_stmt
             .init
@@ -152,45 +195,49 @@ impl Interpreter {
                 scope.remove(name);
             }
         }
-        Ok(())
+        Ok(Effect::Normal)
     }
 
-    fn exec_assign_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec_assign_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
         let (id, stmt) = stmt.unwrap_assign();
         let object = self.eval(&stmt.value)?;
         self.scope_mut(id).insert(stmt.name.clone(), object);
-        Ok(())
+        Ok(Effect::Normal)
     }
 
-    fn exec_if_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec_if_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
         let (_id, _stmt) = stmt.unwrap_if();
         todo!()
     }
 
-    fn exec_loop_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec_loop_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
         let (_id, _stmt) = stmt.unwrap_loop();
         todo!()
     }
 
-    fn exec_break_stmt(&mut self, _stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec_break_stmt(&mut self, _stmt: &Stmt) -> Result<Effect, Located<Error>> {
         todo!()
     }
 
-    fn exec_return_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
-        let (_id, _stmt) = stmt.unwrap_return();
-        todo!()
+    fn exec_return_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
+        let (_, stmt) = stmt.unwrap_return();
+        let value = match &stmt.value {
+            Some(expr) => self.eval(expr)?,
+            None => Object::Value(None),
+        };
+        Ok(Effect::Return(value))
     }
 
-    fn exec_expr_stmt(&mut self, stmt: &Stmt) -> Result<(), Located<Error>> {
+    fn exec_expr_stmt(&mut self, stmt: &Stmt) -> Result<Effect, Located<Error>> {
         let (_, stmt) = stmt.unwrap_expr();
         self.eval(&stmt.expr)?;
-        Ok(())
+        Ok(Effect::Normal)
     }
 
     fn eval(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
         match expr.kind() {
-            ExprKind::Integer(n) => Ok(Object::Value((*n).into())),
-            ExprKind::Boolean(b) => Ok(Object::Value((*b).into())),
+            ExprKind::Integer(n) => Ok((*n).into()),
+            ExprKind::Boolean(b) => Ok((*b).into()),
             ExprKind::Ident(_) => self.eval_ident(expr),
             ExprKind::Unary(_) => self.eval_unary_expr(expr),
             ExprKind::Binary(_) => self.eval_binary_expr(expr),
@@ -212,8 +259,41 @@ impl Interpreter {
     }
 
     fn eval_call_expr(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
-        let (_id, _call) = expr.unwrap_call();
-        todo!()
+        let (id, call) = expr.unwrap_call();
+        let line = self.line(id);
+
+        let Some(obj) = self.globals.get(&call.callee).cloned() else {
+            todo!()
+        };
+
+        match obj {
+            Object::Fun(stmt) => {
+                let (_, fun) = stmt.unwrap_fun();
+                check_arity(&fun.params, &call.args).map_err(|err| err.on(line))?;
+                let args = self.eval_call_args(&call.args)?;
+                self.enter();
+                let pairs = fun.params.iter().cloned().zip(args);
+                self.current_scope_mut().extend(pairs);
+                let result = self.exec_stmts(&fun.body);
+                self.exit();
+
+                match result? {
+                    Effect::Normal => Ok(Object::Value(None)),
+                    Effect::Return(value) => Ok(value),
+                    Effect::Break => unreachable!("break escaped a function body"),
+                }
+            }
+            Object::Builtin => todo!(),
+            _ => todo!(),
+        }
+    }
+
+    fn eval_call_args(&mut self, args: &[Expr]) -> Result<Vec<Object>, Located<Error>> {
+        let args = args
+            .iter()
+            .map(|arg| self.eval(arg))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(args)
     }
 
     fn eval_unary_expr(&mut self, expr: &Expr) -> Result<Object, Located<Error>> {
@@ -221,9 +301,9 @@ impl Interpreter {
         let operand = self.eval(&expr.operand)?;
 
         let line = self.line(id);
-        let operand = operand.into_value().map_err(|err| err.on(line))?;
+        let operand = operand.unwrap_value();
         Self::apply_unary(expr.op, operand)
-            .map(Object::Value)
+            .map(From::from)
             .map_err(|err| err.on(line))
     }
 
@@ -245,10 +325,10 @@ impl Interpreter {
         let right = self.eval(&expr.right)?;
 
         let line = self.line(id);
-        let left = left.into_value().map_err(|err| err.on(line))?;
-        let right = right.into_value().map_err(|err| err.on(line))?;
+        let left = left.unwrap_value();
+        let right = right.unwrap_value();
         Self::apply_binary(expr.op, left, right)
-            .map(Object::Value)
+            .map(From::from)
             .map_err(|err| err.on(line))
     }
 
@@ -377,6 +457,15 @@ impl Interpreter {
     }
 }
 
+fn check_arity(params: &[String], args: &[Expr]) -> Result<(), Error> {
+    let expected = params.len();
+    let actual = args.len();
+    if actual != expected {
+        return Err(Error::ArityMismatch { expected, actual });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     mod scope {
@@ -473,7 +562,7 @@ mod tests {
         #[case::not_false(Op::Not, Expr::new_bool(false), Value::Boolean(true))]
         fn evaluates_unary_expr(#[case] op: Op, #[case] operand: Expr, #[case] expected: Value) {
             let expr = Expr::new_unary(op, operand);
-            let value = eval_expr(&expr).unwrap().into_value().unwrap();
+            let value = eval_expr(&expr).unwrap().unwrap_value();
 
             assert_eq!(value, expected);
         }
@@ -520,7 +609,7 @@ mod tests {
             #[case] expected: i64,
         ) {
             let expr = Expr::new_binary(left.into(), op, right.into());
-            let value = eval_expr(&expr).unwrap().into_value().unwrap();
+            let value = eval_expr(&expr).unwrap().unwrap_value();
 
             assert_eq!(value, Value::Integer(expected));
         }
@@ -545,7 +634,7 @@ mod tests {
             #[case] expected: bool,
         ) {
             let expr = Expr::new_binary(left.into(), op, right.into());
-            let value = eval_expr(&expr).unwrap().into_value().unwrap();
+            let value = eval_expr(&expr).unwrap().unwrap_value();
 
             assert_eq!(value, Value::Boolean(expected));
         }
@@ -566,7 +655,7 @@ mod tests {
             #[case] expected: bool,
         ) {
             let expr = Expr::new_binary(left.into(), op, right.into());
-            let value = eval_expr(&expr).unwrap().into_value().unwrap();
+            let value = eval_expr(&expr).unwrap().unwrap_value();
 
             assert_eq!(value, Value::Boolean(expected));
         }
