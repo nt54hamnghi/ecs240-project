@@ -502,8 +502,7 @@ level, \texttt{clap} parses command-line arguments, and \texttt{rstest}
 lets one test run over many inputs. A classmate suggested
 \texttt{miette} for showing errors next to highlighted source code. We
 did not use it because it needs column positions and source spans, while
-our source tracking only records line numbers. Adding column tracking to the lexer and parser did
-not fit in our schedule.
+our source tracking only records line numbers.
 
 \subsection{Architecture of Our Code}
 Figure~\ref{fig:arch} shows the main components and the status of each
@@ -561,15 +560,10 @@ The \textbf{parser} ended up being the biggest and hardest part, at about
 expressions we used Pratt parsing~\cite{pratt1973}, following Kladov's
 explanation~\cite{matklad-pratt}. Each operator has a left and a right
 binding power, and a single loop handles every precedence level and
-makes binary operators left-associative. The grammar in our proposal had
-six precedence levels, which would normally need six functions, and one
-function with a table of binding powers replaced them. Statements use
-ordinary recursive descent, with one function per grammar rule. Because
-assignments and expression statements can both start with an
-identifier, the parser first parses an expression and then looks at the
-next token. If the expression is a single identifier and the next token
-is \texttt{=}, the statement is an assignment. Otherwise it is an
-expression statement.
+makes binary operators left-associative, replacing the six functions
+that the six precedence levels in our proposal would otherwise need.
+Statements use ordinary recursive descent, with one function per grammar
+rule.
 
 \textbf{Error handling} took almost as much thought. We wanted every
 stage to report errors the same way, whether it hands back one error or
@@ -608,11 +602,10 @@ into runtime errors instead of crashes.
 \noindent\textbf{Addressed.}
 \begin{itemize}
     \setlength{\itemsep}{0pt}
-    \item \textbf{Error recovery.} If the parser restarts at the wrong
-    place after an error, it can hide later errors or report false ones.
-    We track brace depth together with the keywords that start a
-    statement, so the parser always resumes at a real statement boundary,
-    even inside nested blocks.
+    \item \textbf{Error recovery.} Restarting at the wrong place hides
+    later errors or reports false ones. Tracking brace depth together
+    with statement keywords makes the parser resume at a real statement
+    boundary, even inside nested blocks.
     \item \textbf{Assignments and expression statements.} Our first
     version treated every statement that started with an identifier as
     an assignment, so it rejected calls such as \texttt{f(1);}. Parsing
@@ -722,7 +715,10 @@ warning: [line 9] UnusedVariable: 'r' is
 \end{minipage}
 
 \medskip
-\noindent All \textbf{396 unit tests} pass.
+\noindent Our ASCII art examples, a Christmas tree, Rust's mascot Ferris,
+and simple shapes, all run with \texttt{print\_ascii}. All
+\textbf{396 unit tests} pass, and \texttt{cargo clippy} reports no
+warnings.
 
 \subsection{Features Completed and Not Completed}
 \begin{center}
@@ -764,7 +760,7 @@ The project ran for about five weeks, from November 7 to December 11.
 The lexer took about one week, the parser about three weeks, and the
 analyzer and interpreter about one week each, overlapping with the end
 of the parser work. Our final branch has about 5,300 lines of Rust,
-roughly 3,050 of implementation and 2,250 of tests, across 120 commits.
+roughly 3,050 of implementation and 2,300 of tests, across 125 commits.
 
 % =====================================================================
 \section{Contribution Statement}
@@ -776,7 +772,8 @@ roughly 3,050 of implementation and 2,250 of tests, across 120 commits.
     sections of the proposal and the code example slides in our
     presentation. In the code, he built most of the lexer, the parser
     and its error recovery, the resolver, and the interpreter with its
-    built-in functions, and he designed the shared error system.
+    built-in functions, and he designed the shared error system and
+    wrote the ASCII art examples.
     \item \textbf{Nirak Choun} wrote the collaboration plan and conclusion
     of the proposal and prepared and presented the progress, challenges,
     and question slides of our presentation. In the lexer, he added line
@@ -789,8 +786,8 @@ roughly 3,050 of implementation and 2,250 of tests, across 120 commits.
     proposal and the introduction, problem, and language slides of our
     presentation. In the code, he implemented token generation in the
     lexer, parts of the parser, the first AST-based checker for arity and
-    loops, and a diagnostic system that prints readable errors and
-    warnings.
+    loops, a diagnostic system that prints readable errors and
+    warnings, and a prototype of character values for ASCII art.
 \end{itemize}
 
 \subsection{AI Statement}
@@ -831,12 +828,11 @@ more often, and start the interpreter and analyzer earlier instead of
 after the parser was finished. We would
 also make \textit{nil} a proper value that programs can write and
 test, rather than one that only appears when a function returns
-nothing. Despite the delays, we enjoyed the project and plan to keep
-going. Our next steps are a static arity check, connecting the CFG
-builder for unreachable-code detection, and adding strings. The ASCII
-built-ins already let Alpha draw simple ASCII art, the target
-application suggested after our presentation, but strings would make it
-much less tedious.
+nothing. Our next steps are a static arity check, a CFG builder
+for unreachable-code detection, and adding strings. The ASCII
+built-ins already let Alpha draw ASCII art, the target application
+suggested after our presentation, but strings would make it much less
+tedious.
 
 % =====================================================================
 % At least 5 citations, at least 3 of them research papers or textbooks.
