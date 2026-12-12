@@ -1,6 +1,6 @@
 mod ast;
 mod cfg;
-pub mod checker;
+mod checker;
 pub mod error;
 mod interpreter;
 mod lexer;
@@ -10,6 +10,7 @@ mod resolver;
 mod token;
 pub mod value;
 
+pub use checker::check;
 pub use interpreter::interpret;
 pub use parser::parse;
 pub use resolver::analyze;

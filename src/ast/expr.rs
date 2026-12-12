@@ -160,9 +160,6 @@ impl Expr {
         };
         (self.id, expr)
     }
-    pub fn new_character(value: char) -> Self {
-        Self::new(ExprKind::Character(value))
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -174,7 +171,6 @@ pub enum ExprKind {
     Unary(UnaryExpr),
     Binary(BinaryExpr),
     Call(CallExpr),
-    Character(char),
 }
 
 #[derive(Debug, Clone)]

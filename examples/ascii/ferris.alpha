@@ -1,0 +1,196 @@
+// Ferris with raised pincers.
+fun spaces(count) {
+    let i = 0;
+    loop {
+        if (i >= count) { break; }
+        print_ascii(32);
+        i = i + 1;
+    }
+}
+
+fun main() {
+    // Pincers and shell.
+    spaces(4);
+    print_ascii(95, 95, 95);
+    spaces(7);
+    print_ascii(95, 95);
+    spaces(39);
+    print_ascii(95, 95);
+    spaces(7);
+    println_ascii(95, 95, 95);
+
+    print_ascii(32, 32, 32, 47, 32, 32, 32, 92);
+    spaces(5);
+    print_ascii(47, 32, 32, 92);
+    spaces(37);
+    print_ascii(47, 32, 32, 92);
+    spaces(5);
+    println_ascii(47, 32, 32, 32, 92);
+
+    print_ascii(32, 32, 124);
+    spaces(5);
+    print_ascii(92, 95, 95, 95, 47);
+    spaces(4);
+    print_ascii(124);
+    spaces(35);
+    print_ascii(124);
+    spaces(4);
+    print_ascii(92, 95, 95, 95, 47);
+    spaces(5);
+    println_ascii(124);
+
+    print_ascii(32, 32, 32, 92);
+    spaces(12);
+    print_ascii(47);
+    spaces(37);
+    print_ascii(92);
+    spaces(12);
+    println_ascii(47);
+
+    spaces(4);
+    print_ascii(92);
+    spaces(10);
+    print_ascii(47);
+    spaces(39);
+    print_ascii(92);
+    spaces(10);
+    println_ascii(47);
+
+    spaces(5);
+    print_ascii(39, 46, 95);
+    spaces(4);
+    print_ascii(95, 46, 39);
+    spaces(11);
+    print_ascii(
+        95, 126, 94, 126, 94, 126, 94, 126, 94, 126, 94, 126, 94, 126,
+        94, 126, 94, 126, 95
+    );
+    spaces(11);
+    print_ascii(39, 46, 95);
+    spaces(4);
+    println_ascii(95, 46, 39);
+
+    spaces(8);
+    print_ascii(124, 32, 32, 124);
+    spaces(9);
+    print_ascii(95, 46, 45, 39);
+    spaces(21);
+    print_ascii(39, 45, 46, 95);
+    spaces(9);
+    println_ascii(124, 32, 32, 124);
+
+    spaces(8);
+    print_ascii(92, 32, 32, 39, 92, 95, 95, 95, 32, 32, 46, 39);
+    spaces(31);
+    println_ascii(39, 46, 32, 32, 95, 95, 95, 47, 39, 32, 32, 47);
+
+    // Eyes and smile.
+    spaces(9);
+    print_ascii(39, 45, 45, 45, 45, 45, 46, 47);
+    spaces(6);
+    print_ascii(95, 95, 95);
+    spaces(19);
+    print_ascii(95, 95, 95);
+    spaces(6);
+    println_ascii(92, 46, 45, 45, 45, 45, 45, 39);
+
+    spaces(15);
+    print_ascii(47);
+    spaces(6);
+    print_ascii(47, 32, 32, 32, 92);
+    spaces(17);
+    print_ascii(47, 32, 32, 32, 92);
+    spaces(6);
+    println_ascii(92);
+
+    spaces(14);
+    print_ascii(124);
+    spaces(7);
+    print_ascii(124, 32, 111, 32, 124);
+    spaces(17);
+    print_ascii(124, 32, 111, 32, 124);
+    spaces(7);
+    println_ascii(124);
+
+    spaces(8);
+    print_ascii(95, 95, 95, 47, 32, 32, 124);
+    spaces(8);
+    print_ascii(92, 95, 47);
+    spaces(19);
+    print_ascii(92, 95, 47);
+    spaces(8);
+    println_ascii(124, 32, 32, 92, 95, 95, 95);
+
+    spaces(6);
+    print_ascii(95, 46, 45, 39);
+    spaces(4);
+    print_ascii(124);
+    spaces(4);
+    print_ascii(46, 46);
+    spaces(10);
+    print_ascii(92);
+    spaces(7);
+    print_ascii(47);
+    spaces(10);
+    print_ascii(46, 46);
+    spaces(4);
+    print_ascii(124);
+    spaces(4);
+    println_ascii(39, 45, 46, 95);
+
+    spaces(4);
+    print_ascii(
+        95, 47, 32, 32, 32, 95, 95, 95, 47, 32, 32, 92, 32, 32,
+        58, 58, 58
+    );
+    spaces(11);
+    print_ascii(39, 45, 45, 45, 45, 45, 39);
+    spaces(11);
+    println_ascii(
+        58, 58, 58, 32, 32, 47, 32, 32, 92, 95, 95, 95, 32, 32,
+        32, 92, 95
+    );
+
+    print_ascii(32, 32, 32, 47, 32, 32, 32, 95, 46, 45, 39);
+    spaces(5);
+    print_ascii(92, 32, 32, 39, 39);
+    spaces(29);
+    print_ascii(39, 39, 32, 32, 47);
+    spaces(5);
+    println_ascii(39, 45, 46, 95, 32, 32, 32, 92);
+
+    // Lower shell and legs.
+    spaces(5);
+    print_ascii(95, 47);
+    spaces(5);
+    print_ascii(95, 95, 95, 47, 32, 32, 39, 46, 95);
+    spaces(29);
+    print_ascii(95, 46, 39, 32, 32, 92, 95, 95, 95);
+    spaces(5);
+    println_ascii(92, 95);
+
+    spaces(4);
+    print_ascii(47);
+    spaces(5);
+    print_ascii(95, 46, 45, 39);
+    spaces(5);
+    print_ascii(
+        39, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45,
+        45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45,
+        45, 45, 45, 39
+    );
+    spaces(6);
+    print_ascii(39, 45, 46, 95);
+    spaces(5);
+    println_ascii(92);
+
+    spaces(8);
+    print_ascii(95, 47);
+    spaces(51);
+    println_ascii(92, 95);
+
+    spaces(7);
+    print_ascii(47);
+    spaces(55);
+    println_ascii(92);
+}

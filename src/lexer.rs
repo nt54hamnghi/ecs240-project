@@ -10,16 +10,12 @@ use crate::token::{Token, TokenKind};
 pub enum Error {
     #[error("unrecognized input '{0}'")]
     UnexpectedCharacter(char),
-
-    #[error("invalid character literal")]
-    InvalidCharacterLiteral,
 }
 
 impl KindContext for Error {
     fn kind(&self) -> &'static str {
         match self {
             Self::UnexpectedCharacter(_) => "UnexpectedCharacter",
-            Self::InvalidCharacterLiteral => "InvalidCharacterLiteral",
         }
     }
 }
@@ -103,26 +99,6 @@ impl<'src> Lexer<'src> {
 
         Token::new(lexeme, kind, self.line)
     }
-
-    fn character(&mut self, start: usize) -> Result<Token<'src>, Located<Error>> {
-        match self.inner.peek() {
-            // After the first single quote, check if the next character is an ascii character
-            Some((_, ch)) if (ch.is_ascii_graphic() || *ch == ' ') && *ch != '\'' => {
-                self.inner.next();
-            }
-
-            _ => {
-                return Err(Error::InvalidCharacterLiteral.on(self.line));
-            }
-        }
-
-        // Check if there is a second single quote follow the character
-        if self.inner.next_if(|(_, c)| *c == '\'').is_none() {
-            return Err(Error::InvalidCharacterLiteral.on(self.line));
-        }
-
-        Ok(self.make_token_len(TokenKind::Character, start, 3))
-    }
 }
 
 impl<'src> Iterator for Lexer<'src> {
@@ -185,8 +161,6 @@ impl<'src> Iterator for Lexer<'src> {
             }
             '0'..='9' => self.integer(idx),
             'a'..='z' | 'A'..='Z' | '_' => self.ident_or_keyword(idx),
-
-            '\'' => return Some(self.character(idx)),
             c => {
                 let error = Error::UnexpectedCharacter(c).on(self.line).at(c);
                 return Some(Err(error));
@@ -201,38 +175,6 @@ impl<'src> Iterator for Lexer<'src> {
 mod tests {
     use super::*;
     use rstest::rstest;
-
-    #[rstest]
-    #[case("'*'")]
-    #[case("' '")]
-    #[case("'7'")]
-    #[case("'@'")]
-    #[case("'/'")]
-    #[case("'_'")]
-    fn yields_character_token(#[case] source: &str) {
-        let mut lexer = Lexer::new(source);
-
-        let token = lexer.next().unwrap().unwrap();
-
-        assert_eq!(token.kind, TokenKind::Character);
-        assert_eq!(token.lexeme, source);
-        assert_eq!(token.line, 1);
-    }
-
-    #[rstest]
-    #[case("'ab'")]
-    #[case("''")]
-    #[case("'*")]
-    #[case("'é'")]
-    #[case("'\n'")]
-    #[case("'\t'")]
-    fn rejects_invalid_character_literals(#[case] source: &str) {
-        let mut lexer = Lexer::new(source);
-
-        let error = lexer.next().unwrap().unwrap_err();
-
-        assert!(matches!(error.error, Error::InvalidCharacterLiteral));
-    }
 
     #[rstest]
     #[case::empty("", 1)]
@@ -459,9 +401,7 @@ mod tests {
         let mut lexer = Lexer::new(source);
         let error = lexer.next().unwrap().unwrap_err();
 
-        let Error::UnexpectedCharacter(c) = error.error else {
-            panic!("Expected UnexpectedCharacter error");
-        };
+        let Error::UnexpectedCharacter(c) = error.error;
         assert_eq!(c.to_string(), source);
         assert_eq!(error.line(), 1);
         assert_eq!(error.site(), Some(source));

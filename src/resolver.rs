@@ -259,7 +259,7 @@ impl<'ast> Resolver<'ast> {
 
     fn resolve_expr(&mut self, expr: &Expr) {
         match expr.kind() {
-            ExprKind::Integer(_) | ExprKind::Boolean(_) | ExprKind::Character(_) => {}
+            ExprKind::Integer(_) | ExprKind::Boolean(_) => {}
             ExprKind::Ident(_) => self.resolve_ident(expr),
             ExprKind::Unary(_) => self.resolve_unary_expr(expr),
             ExprKind::Binary(_) => self.resolve_binary_expr(expr),

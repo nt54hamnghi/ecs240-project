@@ -1,9 +1,21 @@
 // Alpha ASCII art demonstration.
+// ASCII codes: 32 is a space, 35 is '#', and 42 is '*'.
+
+fun repeat(code, count) {
+    let i = 0;
+    loop {
+        if (i >= count) {
+            break;
+        }
+        print_ascii(code);
+        i = i + 1;
+    }
+}
 
 fun rectangle(width, height) {
     let row = 0;
     loop {
-        repeat('*', width);
+        repeat(42, width);
         println();
         row = row + 1;
         if (row == height) {
@@ -15,7 +27,7 @@ fun rectangle(width, height) {
 fun triangle(height) {
     let row = 1;
     loop {
-        repeat('*', row);
+        repeat(42, row);
         println();
         row = row + 1;
         if (row > height) {
@@ -27,8 +39,8 @@ fun triangle(height) {
 fun pyramid(height) {
     let row = 1;
     loop {
-        repeat(' ', height - row);
-        repeat('*', 2 * row - 1);
+        repeat(32, height - row);
+        repeat(42, 2 * row - 1);
         println();
         row = row + 1;
         if (row > height) {
@@ -44,8 +56,8 @@ fun diamond(height) {
         if (row > height) {
             level = 2 * height - row;
         }
-        repeat(' ', height - level);
-        repeat('*', 2 * level - 1);
+        repeat(32, height - level);
+        repeat(42, 2 * level - 1);
         println();
         row = row + 1;
         if (row == 2 * height) {
@@ -58,11 +70,11 @@ fun hollow_rectangle(width, height) {
     let row = 1;
     loop {
         if ((row == 1) | (row == height)) {
-            repeat('#', width);
+            repeat(35, width);
         } else {
-            print('#');
-            repeat(' ', width - 2);
-            print('#');
+            print_ascii(35);
+            repeat(32, width - 2);
+            print_ascii(35);
         }
         println();
         row = row + 1;

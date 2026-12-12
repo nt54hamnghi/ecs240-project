@@ -2,7 +2,7 @@ use clap::Parser;
 use std::io::{self, Write};
 use std::path::Path;
 
-use alpha_lang::{analyze, checker, interpret, parse};
+use alpha_lang::{analyze, check as ast_check, interpret, parse};
 use cli::{Cli, Command};
 
 mod cli;
@@ -72,7 +72,7 @@ fn check(path: &Path) -> color_eyre::Result<()> {
         eprintln!("warning: {warning}");
     }
 
-    for warning in checker::check(&ast).iter() {
+    for warning in ast_check(&ast).iter() {
         eprintln!("warning: {warning}");
     }
 

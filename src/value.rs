@@ -6,7 +6,6 @@ use crate::error::KindContext;
 pub enum Value {
     Integer(i64),
     Boolean(bool),
-    Character(char),
 }
 
 impl fmt::Display for Value {
@@ -14,7 +13,6 @@ impl fmt::Display for Value {
         match self {
             Self::Integer(value) => write!(f, "{value}"),
             Self::Boolean(value) => write!(f, "{value}"),
-            Self::Character(value) => write!(f, "{value}"),
         }
     }
 }
@@ -31,12 +29,6 @@ impl From<bool> for Value {
     }
 }
 
-impl From<char> for Value {
-    fn from(value: char) -> Self {
-        Self::Character(value)
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error("unable to convert {value} to {target_type}")]
 pub struct Error {
@@ -50,7 +42,6 @@ impl KindContext for Error {
     }
 }
 
-// Reject conversion from Value to i64 or bool if the Value is not of the expected type.
 impl TryFrom<Value> for i64 {
     type Error = Error;
 
@@ -61,15 +52,10 @@ impl TryFrom<Value> for i64 {
                 value: value.to_string(),
                 target_type: "integer",
             }),
-            Value::Character(value) => Err(Error {
-                value: value.to_string(),
-                target_type: "integer",
-            }),
         }
     }
 }
 
-// Reject conversion from Value to bool if the Value is not of the expected type.
 impl TryFrom<Value> for bool {
     type Error = Error;
 
@@ -80,28 +66,6 @@ impl TryFrom<Value> for bool {
                 value: value.to_string(),
                 target_type: "boolean",
             }),
-            Value::Character(value) => Err(Error {
-                value: value.to_string(),
-                target_type: "boolean",
-            }),
-        }
-    }
-}
-
-impl TryFrom<Value> for char {
-    type Error = Error;
-
-    fn try_from(value: Value) -> Result<Self, Self::Error> {
-        match value {
-            Value::Character(value) => Ok(value),
-            Value::Integer(value) => Err(Error {
-                value: value.to_string(),
-                target_type: "character",
-            }),
-            Value::Boolean(value) => Err(Error {
-                value: value.to_string(),
-                target_type: "character",
-            }),
         }
     }
 }
@@ -110,27 +74,6 @@ impl TryFrom<Value> for char {
 mod tests {
     use super::*;
     use rstest::rstest;
-
-    #[rstest]
-    #[case::true_value(true)]
-    #[case::false_value(false)]
-    fn converts_boolean_values(#[case] boolean: bool) {
-        let value: Value = boolean.into();
-        assert_eq!(value, Value::Boolean(boolean));
-        assert_eq!(bool::try_from(value).unwrap(), boolean);
-    }
-
-    #[rstest]
-    #[case::star('*')]
-    #[case::space(' ')]
-    #[case::letter('A')]
-    #[case::digit('7')]
-    fn converts_character_values(#[case] character: char) {
-        let value: Value = character.into();
-
-        assert_eq!(value, Value::Character(character));
-        assert_eq!(char::try_from(value).unwrap(), character);
-    }
 
     #[rstest]
     #[case::zero(0)]
@@ -157,56 +100,8 @@ mod tests {
     #[case::negative(Value::Integer(-42), "-42")]
     #[case::true_value(Value::Boolean(true), "true")]
     #[case::false_value(Value::Boolean(false), "false")]
-    #[case::star(Value::Character('*'), "*")]
-    #[case::space(Value::Character(' '), " ")]
     fn displays_value(#[case] value: Value, #[case] expected: &str) {
         assert_eq!(value.to_string(), expected);
-    }
-
-    #[rstest]
-    #[case::star('*')]
-    #[case::space(' ')]
-    #[case::letter('A')]
-    fn rejects_character_to_integer_conversion(#[case] character: char) {
-        let value: Value = character.into();
-
-        let error = i64::try_from(value).unwrap_err();
-
-        assert_eq!(error.kind(), "ValueConversionError");
-        assert_eq!(
-            error.to_string(),
-            format!("unable to convert {character} to integer")
-        );
-    }
-
-    #[rstest]
-    #[case::star('*')]
-    #[case::space(' ')]
-    fn rejects_character_to_boolean_conversion(#[case] character: char) {
-        let value: Value = character.into();
-
-        let error = bool::try_from(value).unwrap_err();
-
-        assert_eq!(error.kind(), "ValueConversionError");
-        assert_eq!(
-            error.to_string(),
-            format!("unable to convert {character} to boolean")
-        );
-    }
-
-    #[rstest]
-    #[case::integer(Value::Integer(42))]
-    #[case::boolean(Value::Boolean(true))]
-    #[case::zero(Value::Integer(0))]
-    #[case::false_value(Value::Boolean(false))]
-    fn rejects_invalid_character_conversion(#[case] value: Value) {
-        let error = char::try_from(value).unwrap_err();
-
-        assert_eq!(error.kind(), "ValueConversionError");
-        assert_eq!(
-            error.to_string(),
-            format!("unable to convert {value} to character")
-        );
     }
 
     #[rstest]

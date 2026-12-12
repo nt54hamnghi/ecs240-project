@@ -435,7 +435,6 @@ impl<'src> Parser<'src> {
 
         let mut lhs = match token.kind {
             TokenKind::Integer => self.integer(token),
-            TokenKind::Character => self.character(token),
             TokenKind::True | TokenKind::False => self.boolean(token),
             TokenKind::Ident => self.ident(token),
             TokenKind::LeftParen => self.group()?,
@@ -520,14 +519,6 @@ impl<'src> Parser<'src> {
         assert!(matches!(token.kind, TokenKind::True | TokenKind::False));
         let expr = (token.kind == TokenKind::True).into();
         self.record_expr(expr, token.line)
-    }
-
-    fn character(&mut self, token: Token) -> Expr {
-        assert_eq!(token.kind, TokenKind::Character);
-
-        let value = token.lexeme.chars().nth(1).unwrap();
-
-        Expr::new_character(value)
     }
 
     // IDENT alternative of <primary>.

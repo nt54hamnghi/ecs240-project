@@ -66,7 +66,6 @@ pub enum TokenKind {
     /// An identifier (`IDENT`).
     Ident,
     Integer,
-    Character,
     True,
     False,
 
@@ -109,7 +108,6 @@ impl fmt::Display for TokenKind {
             Self::Integer => "integer",
             Self::True => "'true'",
             Self::False => "'false'",
-            Self::Character => "character",
             Self::EOF => "end of input",
         };
         f.pad(label)
