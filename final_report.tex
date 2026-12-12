@@ -114,8 +114,7 @@ programs without running them. Both are used through one command-line
 program, \texttt{alpha}. The command \texttt{alpha run} executes a file
 or starts an interactive REPL, and \texttt{alpha check} parses a file,
 runs the checks, and reports all problems together at the end.
-So diagnostics appear when the user runs a command, not live in an
-editor. By the deadline, the front end, the
+By the deadline, the front end, the
 interpreter, and most of Alphalyzer were working (Section~5).
 
 \subsection{Scope and Related Work}
@@ -160,7 +159,7 @@ checks for syntax errors, undefined names, and unused items.
 
 \noindent\textbf{Status: achieved.} The lexer and parser report syntax
 errors with line numbers and recover after each one, so a single run
-reports every syntax error in a file. Alphalyzer detects undefined
+usually reports many syntax errors at once. Alphalyzer detects undefined
 variables and functions as well as unused variables, functions, and
 parameters. The interpreter runs whole programs, including variables,
 expressions, conditionals, and loops, and its runtime errors also carry
@@ -177,7 +176,7 @@ function definitions and calls, including recursion. Of the five
 checks, Alphalyzer detects duplicate declarations, unused parameters,
 and loops without a \texttt{break}. A wrong number of arguments is
 caught only at run time, and the unreachable-statement check was not
-implemented. The CFG was only started.
+implemented, and neither was the CFG.
 
 \subsection{Reach Goal}
 CFG-based checks for unreachable blocks and possibly uninitialized
@@ -382,13 +381,15 @@ whole expression produces that error.
     \item \textbf{Types.} Alpha never converts between types implicitly.
     An operand of the wrong type, as in \texttt{1 + true}, raises
     $\mathsf{ValueConversionError}$.
-    \item \textbf{Calls.} To evaluate $f(e_1, \dots, e_n)$, the arguments
-    are evaluated from left to right to $v_1, \dots, v_n$. If $f$ is not
-    a function, the call raises $\mathsf{NotCallable}$, and if it does not
-    take exactly $n$ parameters, it raises $\mathsf{ArityMismatch}$.
-    Otherwise the body runs in the state $(F, G, \{x_i \mapsto v_i\})$,
-    whose local stack holds only the parameters, so the callee sees its
-    own parameters and the globals, never the caller's local variables.
+    \item \textbf{Calls.} To evaluate $f(e_1, \dots, e_n)$, the call first
+    looks up $f$. A missing name raises $\mathsf{UndefinedFunction}$, a
+    name that is not a function raises $\mathsf{NotCallable}$, and a
+    user function that does not take exactly $n$ parameters raises
+    $\mathsf{ArityMismatch}$. Only then are the arguments evaluated from
+    left to right to $v_1, \dots, v_n$, and the body runs in the state
+    $(F, G, \{x_i \mapsto v_i\})$. So the callee sees its parameters and
+    the globals declared above its definition (the analyzer rejects a
+    use of a later global), never the caller's local variables.
     If the body completes with $\mathsf{return}(v)$, the call evaluates to
     $v$ together with the updated globals. Otherwise it evaluates to
     $\mathit{nil}$. The built-ins \texttt{print} and \texttt{println}
@@ -479,9 +480,7 @@ Loop with no \texttt{break} & Analyzer & Warning \\
 Unreachable statement & Analyzer$^\dagger$ & Warning \\
 \bottomrule
 \end{tabularx}
-\caption{Problems in Alpha programs, the component responsible for each,
-and whether it is an error or a warning. The check marked $\dagger$ is
-not implemented (Section~5.2).}
+\caption{Problems Alpha reports. $\dagger$ Not implemented (Section~5.2).}
 \label{tab:checks}
 \end{table}
 
@@ -493,8 +492,7 @@ Everything is written in Rust (2024 edition). Enums and pattern matching
 are a natural fit for tokens, AST nodes, and runtime values, and the
 compiler complains whenever a grammar change leaves a case unhandled. The \texttt{Result} type makes every possible
 failure visible in a function's signature, and Rust's built-in test
-support lets each module keep its tests next to its code. We used Git
-and GitHub, with a separate branch and pull request for each feature.
+support lets each module keep its tests next to its code.
 
 \subsection{Incorporating Existing Tools}
 The lexer, parser, AST, analyzer, interpreter, and error types are our
@@ -503,8 +501,8 @@ defines our error types, \texttt{color-eyre} formats errors at the top
 level, \texttt{clap} parses command-line arguments, and \texttt{rstest}
 lets one test run over many inputs. A classmate suggested
 \texttt{miette} for showing errors next to highlighted source code. We
-did not use it because it needs column positions, while our errors only
-record line numbers. Adding column tracking to the lexer and parser did
+did not use it because it needs column positions and source spans, while
+our source tracking only records line numbers. Adding column tracking to the lexer and parser did
 not fit in our schedule.
 
 \subsection{Architecture of Our Code}
@@ -532,26 +530,26 @@ the AST to the interpreter.
     flow/.style={-{Stealth[length=2mm]}, thick}
 ]
 \node[data] (src) at (0,0) {Source};
-\node[done] (lex) at (1.7,0) {Lexer};
-\node[done] (par) at (3.9,0) {Parser};
-\node[data] (ast) at (5.5,0) {AST};
-\node[done] (int) at (7.6,1.1) {Interpreter};
-\node[part] (chk) at (7.6,0) {Analyzer};
-\node[part] (cfg) at (7.6,-1.1) {CFG builder\\(not integrated)};
-\node[data] (out1) at (10.1,1.1) {Output or\\runtime error};
-\node[data] (out2) at (10.1,-0.55) {Diagnostics};
+\node[done] (lex) at (1.4,0) {Lexer};
+\node[done] (par) at (3.8,0) {Parser};
+\node[data] (ast) at (5.25,0) {AST};
+\node[done] (res) at (6.6,0) {Resolver};
+\node[done] (int) at (9.1,1.1) {Interpreter};
+\node[done] (chk) at (9.1,0) {Checker};
+\node[todo] (cfg) at (6.6,-1.1) {CFG builder};
+\node[data] (out1) at (11.6,1.1) {Output or\\runtime error};
+\node[data] (out2) at (11.6,0) {Diagnostics};
 \draw[flow] (src) -- (lex);
 \draw[flow] (lex) -- node[above, font=\scriptsize]{tokens} (par);
 \draw[flow] (par) -- (ast);
-\draw[flow] (ast.east) -- (6.2,0) |- (int.west);
-\draw[flow] (ast.east) -- (chk.west);
-\draw[flow] (ast.east) -- (6.2,0) |- (cfg.west);
+\draw[flow] (ast) -- (res);
+\draw[flow] (res.east) -- (7.8,0) |- (int.west);
+\draw[flow] (res) -- (chk);
+\draw[flow, dashed] (ast.south) |- (cfg.west);
 \draw[flow] (int) -- (out1);
-\draw[flow] (chk.east) -- (out2);
-\draw[flow] (cfg.east) -- (out2);
-\node[done, minimum height=0.4cm, font=\scriptsize] at (1.0,-1.75) {done};
-\node[part, minimum height=0.4cm, font=\scriptsize] at (2.3,-1.75) {partial};
-\node[todo, minimum height=0.4cm, font=\scriptsize] at (3.85,-1.75) {not started};
+\draw[flow] (chk) -- (out2);
+\node[done, minimum height=0.4cm, font=\scriptsize] at (9.1,-1.1) {done};
+\node[todo, minimum height=0.4cm, font=\scriptsize] at (10.7,-1.1) {not started};
 \end{tikzpicture}
 \caption{Components of our implementation and their status.}
 \label{fig:arch}
@@ -580,11 +578,13 @@ line, and the parser collects errors in a group instead of stopping at
 the first one. After a syntax error, it
 skips tokens until it reaches a safe place to continue, which is the
 next top-level \texttt{let} or \texttt{fun}, or the next statement
-inside a block. This is what allows one run to report every syntax error
-in a file.
+inside a block. This lets one run report most syntax errors in a file,
+although an error in a function header skips that function's body.
+Each syntax error also names the construct it occurred in, as in
+\texttt{expected identifier (in 'let' statement)}.
 
 The analyzer is built around a \textbf{resolver} that resolves every
-name to its declaration and runs the name checks during the same pass.
+name use to its declaration and runs the name checks during the same pass.
 Only the loop-without-\texttt{break} check lives in a small separate
 checker. The resolver walks the AST once while keeping a
 stack of scopes, one for the globals and one for each
@@ -608,12 +608,6 @@ into runtime errors instead of crashes.
 \noindent\textbf{Addressed.}
 \begin{itemize}
     \setlength{\itemsep}{0pt}
-    \item \textbf{Working on the same parser.} Three of us edited
-    \texttt{parser.rs} at the same time, which caused frequent merge
-    conflicts. At one point our \texttt{main} branch did not even compile, because a
-    lexer change had been pushed with a missing semicolon and comma. We fixed
-    this by working on short feature branches, reviewing them in pull
-    requests, and merging them into a shared integration branch first.
     \item \textbf{Error recovery.} If the parser restarts at the wrong
     place after an error, it can hide later errors or report false ones.
     We track brace depth together with the keywords that start a
@@ -628,20 +622,21 @@ into runtime errors instead of crashes.
 \noindent\textbf{Unaddressed.}
 \begin{itemize}
     \setlength{\itemsep}{0pt}
-        \item \textbf{CFG and data flow.} We started a basic-block CFG
-    builder, but it does not yet handle functions or \texttt{break}, and
-    it is not part of our main code. Data flow analysis was not
-    started.
+    \item \textbf{CFG and data flow.} We wrote an incomplete prototype of
+    a basic-block CFG builder, but it does not handle functions or
+    \texttt{break} and is not in our code base. Data flow analysis was
+    not started.
+    \item \textbf{Lexer and parser costs.} The parser clones the lexer's
+    iterator for every lookahead, which could become slow on large
+    files, and the lexer skips comments and whitespace recursively, so a
+    very long run of comment lines overflows the stack.
     \item \textbf{Integrating two analyzers.} The arity and loop checks
-    were first written in a separate checker against an earlier version
-    of the AST. We rewrote the loop check for the final AST, but a static
-    arity check did not make it in, so arity errors appear only at run
-    time.
+    were first written against an earlier AST. Only the loop check was
+    ported, so arity errors appear only at run time.
     \item \textbf{Large integer literals.} An integer literal that does
-    not fit in 64 bits, such as a 20-digit number, crashes the parser
-    instead of producing an error. We only noticed this while preparing
-    examples for this report. The lexer accepts any sequence of digits,
-    and the parser assumes the value fits in an \texttt{i64}.
+    not fit in 64 bits crashes the parser instead of producing an error,
+    because the parser assumes every digit sequence fits in an
+    \texttt{i64}.
     \end{itemize}
 
 % =====================================================================
@@ -727,9 +722,7 @@ warning: [line 9] UnusedVariable: 'r' is
 \end{minipage}
 
 \medskip
-\noindent All \textbf{396 unit tests} pass. In short, we built a working
-interpreter and static analyzer that share one front end and give every
-diagnostic a line number.
+\noindent All \textbf{396 unit tests} pass.
 
 \subsection{Features Completed and Not Completed}
 \begin{center}
@@ -745,15 +738,15 @@ Name checks & Done & Undefined, duplicate, unused names \\
 Loop-without-\texttt{break} check & Done & Warning \\
 \texttt{alpha run}, \texttt{alpha check} & Done & Shared front end and analyzer \\
 Static arity, unreachable code & Not done & Arity caught at run time \\
-CFG & Started & Basic-block builder; not integrated \\
+CFG & Not done & Incomplete prototype only \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \noindent\textbf{Known bugs and limits.} As noted in Section~4.5, integer
 literals larger than 64 bits crash the parser instead of producing a
-syntax error. The error output still includes a few header lines
-from our error-reporting library. We did not measure the analyzer's false positives and
+syntax error. The loop check ignores \texttt{return}, so it warns on
+\texttt{loop \{ return; \}} even though the loop always exits. We did not measure the analyzer's false positives and
 negatives, as suggested after our presentation. Our plan is to run it
 on small programs with known defects and count missed problems and
 wrong warnings.
@@ -803,7 +796,8 @@ roughly 3,050 of implementation and 2,250 of tests, across 120 commits.
 \subsection{AI Statement}
 All three of us used AI tools, in different ways. Chang used them to research
 unfamiliar topics, to review designs for correctness and completeness,
-to review code for bugs and edge cases, to write tests, and for
+to review code for bugs and edge cases, to write tests, examples, and
+the README, and for
 mechanical changes such as adding helper methods to AST nodes, replacing
 single errors with error groups, and adding conversions from Rust values
 to runtime values. Nirak used Claude to explain Rust and parsing
@@ -826,14 +820,15 @@ of inside every AST node, kept the AST small, while still letting every
 later stage report where a problem came from. Carrying that line
 information through the whole pipeline, from tokens to runtime errors,
 was the hardest design problem in the project. Another lesson was about
-teamwork. Our biggest delays came from parallel changes to the same
-parser and from components written against different versions of the
-AST, and for teammates new to Rust, the language itself was an extra
+teamwork. Our biggest delays came from components written against
+different versions of the AST and from a division of work that drifted
+from the plan in our proposal, and for teammates new to Rust, the language itself was an extra
 hurdle.
 
 If we did the project again, we would agree on the AST and the error
-interfaces first, communicate more often, and start the interpreter and
-analyzer earlier instead of after the parser was finished. We would
+interfaces first, pick a motivating use case from the start, communicate
+more often, and start the interpreter and analyzer earlier instead of
+after the parser was finished. We would
 also make \textit{nil} a proper value that programs can write and
 test, rather than one that only appears when a function returns
 nothing. Despite the delays, we enjoyed the project and plan to keep
