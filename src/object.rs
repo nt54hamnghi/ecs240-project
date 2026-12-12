@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use crate::{ast::stmt::Stmt, value::Value};
 
-pub(crate) const BUILTIN_FUN_NAMES: [&str; 4] =
-    ["print", "println", "print_ascii", "println_ascii"];
+pub(crate) const BUILTIN_FUN_NAMES: [&str; 5] =
+    ["print", "println", "print_ascii", "println_ascii", "repeat"];
 
 #[derive(Debug, Clone)]
 pub enum Object {
@@ -53,6 +53,12 @@ impl From<i64> for Object {
 
 impl From<bool> for Object {
     fn from(value: bool) -> Self {
+        Value::from(value).into()
+    }
+}
+
+impl From<char> for Object {
+    fn from(value: char) -> Self {
         Value::from(value).into()
     }
 }

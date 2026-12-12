@@ -42,6 +42,10 @@ pub enum Error {
     UninitializedVariable(String),
     #[error(transparent)]
     ValueConversion(#[from] value::Error),
+    #[error("repetition count cannot be negative: {0}")]
+    NegativeRepeatCount(i64),
+    #[error("repetition count exceeds maximum of 1000000: {0}")]
+    RepeatCountTooLarge(i64),
 }
 
 impl KindContext for Error {
@@ -55,6 +59,8 @@ impl KindContext for Error {
             Self::NotCallable(_) => "NotCallable",
             Self::UndefinedFun(_) => "UndefinedFunction",
             Self::UninitializedVariable(_) => "UninitializedVariable",
+            Self::NegativeRepeatCount(_) => "NegativeRepeatCount",
+            Self::RepeatCountTooLarge(_) => "RepeatCountTooLarge",
             Self::ValueConversion(error) => error.kind(),
         }
     }
@@ -236,6 +242,7 @@ impl Interpreter {
         match expr.kind() {
             ExprKind::Integer(n) => Ok((*n).into()),
             ExprKind::Boolean(b) => Ok((*b).into()),
+            ExprKind::Character(c) => Ok((*c).into()),
             ExprKind::Ident(_) => self.eval_ident(expr),
             ExprKind::Unary(_) => self.eval_unary_expr(expr),
             ExprKind::Binary(_) => self.eval_binary_expr(expr),
@@ -287,6 +294,15 @@ impl Interpreter {
                     print!("{output}");
                     Ok(Object::Value(None))
                 }
+
+                "repeat" => {
+                    let args = self.eval_call_args(&call.args)?;
+                    let output = repeat_output(args).map_err(|err| err.on(line))?;
+
+                    print!("{output}");
+                    Ok(Object::Value(None))
+                }
+
                 _ => unreachable!("unregistered builtin {name}"),
             },
             Object::Value(_) => Err(Error::NotCallable(call.callee.clone()).on(line)),
@@ -405,8 +421,14 @@ impl Interpreter {
             Op::Sub => int_op!(left - right),
             Op::Mul => int_op!(left * right),
             Op::Div => int_op!(left / right),
-            Op::Eq => int_op!(left == right),
-            Op::Ne => int_op!(left != right),
+            Op::Eq => match (left, right) {
+                (Value::Character(a), Value::Character(b)) => (a == b).into(),
+                _ => int_op!(left == right),
+            },
+            Op::Ne => match (left, right) {
+                (Value::Character(a), Value::Character(b)) => (a != b).into(),
+                _ => int_op!(left != right),
+            },
             Op::Gt => int_op!(left > right),
             Op::Ge => int_op!(left >= right),
             Op::Lt => int_op!(left < right),
@@ -509,6 +531,30 @@ fn ascii_output(args: Vec<Object>, newline: bool) -> Result<String, Error> {
     Ok(output)
 }
 
+fn repeat_output(args: Vec<Object>) -> Result<String, Error> {
+    if args.len() != 2 {
+        return Err(Error::ArityMismatch {
+            expected: 2,
+            actual: args.len(),
+        });
+    }
+    let mut args = args.into_iter();
+
+    let character = char::try_from(args.next().unwrap().into_value()?)?;
+
+    let count = i64::try_from(args.next().unwrap().into_value()?)?;
+
+    if count < 0 {
+        return Err(Error::NegativeRepeatCount(count));
+    }
+
+    if count > 1_000_000 {
+        return Err(Error::RepeatCountTooLarge(count));
+    }
+
+    Ok(character.to_string().repeat(count as usize))
+}
+
 fn check_arity(params: &[String], args: &[Expr]) -> Result<(), Error> {
     let expected = params.len();
     let actual = args.len();
@@ -544,6 +590,89 @@ mod tests {
             let output = ascii_output(args, newline).unwrap();
 
             assert_eq!(output, expected);
+        }
+
+        #[rstest]
+        #[case::stars('*', 5, "*****")]
+        #[case::spaces(' ', 3, "   ")]
+        #[case::single('#', 1, "#")]
+        #[case::zero('*', 0, "")]
+        fn formats_repeat_output(
+            #[case] character: char,
+            #[case] count: i64,
+            #[case] expected: &str,
+        ) {
+            let args = vec![Object::from(character), Object::from(count)];
+
+            let output = repeat_output(args).unwrap();
+
+            assert_eq!(output, expected);
+        }
+
+        #[rstest]
+        #[case::negative_one(-1)]
+        #[case::negative_five(-5)]
+        #[case::minimum(i64::MIN)]
+        fn rejects_negative_repeat_count(#[case] count: i64) {
+            let args = vec![Object::from('*'), Object::from(count)];
+
+            let error = repeat_output(args).unwrap_err();
+
+            assert!(matches!(
+                error,
+                Error::NegativeRepeatCount(n) if n == count
+            ));
+        }
+
+        #[rstest]
+        #[case::above_limit(1_000_001)]
+        #[case::large(10_000_000)]
+        #[case::maximum(i64::MAX)]
+        fn rejects_excessive_repeat_count(#[case] count: i64) {
+            let args = vec![Object::from('*'), Object::from(count)];
+
+            let error = repeat_output(args).unwrap_err();
+
+            // TODO: Verify the error
+            assert!(matches!(
+                error,
+                Error::RepeatCountTooLarge(n) if n == count
+            ));
+        }
+
+        #[rstest]
+        #[case::empty(vec![])]
+        #[case::missing_count(vec![
+            Object::from('*')
+        ])]
+        #[case::extra_argument(vec![
+            Object::from('*'),
+            Object::from(5_i64),
+            Object::from(10_i64)
+        ])]
+        fn rejects_invalid_repeat_arity(#[case] args: Vec<Object>) {
+            let actual_count = args.len();
+
+            let error = repeat_output(args).unwrap_err();
+
+            assert!(matches!(
+                error,
+                Error::ArityMismatch { expected: 2, actual } if actual == actual_count
+            ));
+        }
+
+        #[rstest]
+        #[case::integer_character(42_i64.into(), 5_i64.into())]
+        #[case::boolean_character(true.into(), 5_i64.into())]
+        #[case::boolean_count('*'.into(), false.into())]
+        #[case::character_count('*'.into(), '#'.into())]
+        fn rejects_invalid_repeat_types(#[case] character: Object, #[case] count: Object) {
+            let args = vec![character, count];
+
+            let error = repeat_output(args).unwrap_err();
+
+            // TODO: Verify the error
+            assert!(matches!(error, Error::ValueConversion(_)));
         }
     }
 
@@ -872,6 +1001,17 @@ mod tests {
         }
 
         #[rstest]
+        #[case::star('*')]
+        #[case::space(' ')]
+        #[case::letter('A')]
+        fn evaluates_character_expr(#[case] character: char) {
+            let expr = Expr::new_character(character);
+            let value = eval_expr(&expr).unwrap().unwrap_value();
+
+            assert_eq!(value, Value::Character(character));
+        }
+
+        #[rstest]
         #[case::unary("-empty()")]
         #[case::binary_left("empty() + 1")]
         #[case::binary_right("1 + empty()")]
@@ -920,6 +1060,16 @@ mod tests {
             Op::Not,
             Expr::new_integer(42),
             "[line 1] ValueConversionError: unable to convert 42 to boolean"
+        )]
+        #[case::neg_character(
+            Op::Neg,
+            Expr::new_character('*'),
+            "[line 1] ValueConversionError: unable to convert * to integer"
+        )]
+        #[case::not_character(
+            Op::Not,
+            Expr::new_character('*'),
+            "[line 1] ValueConversionError: unable to convert * to boolean"
         )]
         fn reports_invalid_unary_expr(
             #[case] op: Op,
@@ -983,6 +1133,24 @@ mod tests {
         }
 
         #[rstest]
+        #[case::eq_true(Op::Eq, '*', '*', true)]
+        #[case::eq_false(Op::Eq, '*', '#', false)]
+        #[case::ne_true(Op::Ne, '*', '#', true)]
+        #[case::ne_false(Op::Ne, '*', '*', false)]
+        fn evaluates_character_comparison(
+            #[case] op: Op,
+            #[case] left: char,
+            #[case] right: char,
+            #[case] expected: bool,
+        ) {
+            let expr = Expr::new_binary(Expr::new_character(left), op, Expr::new_character(right));
+
+            let result = eval_expr(&expr).unwrap().unwrap_value();
+
+            assert_eq!(result, Value::Boolean(expected));
+        }
+
+        #[rstest]
         #[case::and_true_true(Op::And, true, true, true)]
         #[case::and_true_false(Op::And, true, false, false)]
         #[case::and_false_true(Op::And, false, true, false)]
@@ -1008,7 +1176,9 @@ mod tests {
         #[case::arithmetic_right(Expr::new_integer(1), Op::Add, Expr::new_bool(true))]
         #[case::comparison(Expr::new_bool(true), Op::Eq, Expr::new_bool(true))]
         #[case::boolean_left(Expr::new_integer(1), Op::And, Expr::new_bool(true))]
+        #[case::character_add(Expr::new_character('*'), Op::Add, Expr::new_integer(1))]
         #[case::boolean_right(Expr::new_bool(true), Op::Or, Expr::new_integer(1))]
+        #[case::mixed_equality(Expr::new_character('*'), Op::Eq, Expr::new_integer(42))]
         fn rejects_invalid_binary_operands(
             #[case] left: Expr,
             #[case] op: Op,

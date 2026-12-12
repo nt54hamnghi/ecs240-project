@@ -1,0 +1,86 @@
+// Alpha ASCII art demonstration.
+
+fun rectangle(width, height) {
+    let row = 0;
+    loop {
+        repeat('*', width);
+        println();
+        row = row + 1;
+        if (row == height) {
+            break;
+        }
+    }
+}
+
+fun triangle(height) {
+    let row = 1;
+    loop {
+        repeat('*', row);
+        println();
+        row = row + 1;
+        if (row > height) {
+            break;
+        }
+    }
+}
+
+fun pyramid(height) {
+    let row = 1;
+    loop {
+        repeat(' ', height - row);
+        repeat('*', 2 * row - 1);
+        println();
+        row = row + 1;
+        if (row > height) {
+            break;
+        }
+    }
+}
+
+fun diamond(height) {
+    let row = 1;
+    loop {
+        let level = row;
+        if (row > height) {
+            level = 2 * height - row;
+        }
+        repeat(' ', height - level);
+        repeat('*', 2 * level - 1);
+        println();
+        row = row + 1;
+        if (row == 2 * height) {
+            break;
+        }
+    }
+}
+
+fun hollow_rectangle(width, height) {
+    let row = 1;
+    loop {
+        if ((row == 1) | (row == height)) {
+            repeat('#', width);
+        } else {
+            print('#');
+            repeat(' ', width - 2);
+            print('#');
+        }
+        println();
+        row = row + 1;
+        if (row > height) {
+            break;
+        }
+    }
+}
+
+
+fun main() {
+    rectangle(8, 4);
+    println();
+    triangle(5);
+    println();
+    pyramid(5);
+    println();
+    diamond(4);
+    println();
+    hollow_rectangle(8, 4);
+}
